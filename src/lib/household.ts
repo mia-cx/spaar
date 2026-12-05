@@ -2,6 +2,7 @@ import { persistentAtom } from '@nanostores/persistent';
 import { computed } from 'nanostores';
 import {
 	categoryOf,
+	currentEntries,
 	DERIVED,
 	displayCurrency,
 	type Entry,
@@ -89,9 +90,9 @@ function openAs(id: string) {
 	locked.set(Boolean(memberById(id)?.pin));
 }
 
-/** Removes a member who owns no entries. */
+/** Removes a member who owns no entries, today or in the projection. */
 export function removeMember(id: string) {
-	if (entries.get().some((entry) => entry.owner === id)) return;
+	if ([...currentEntries.get(), ...entries.get()].some((entry) => entry.owner === id)) return;
 	members.set(members.get().filter((member) => member.id !== id));
 	if (me.get() === id && members.get().length) openAs(members.get()[0].id);
 }
@@ -104,8 +105,8 @@ export function ensureHousehold() {
 	if (!members.get().length) me.set(addMember('Me').id);
 	if (!memberById(me.get())) openAs(members.get()[0].id);
 	const known = new Set(members.get().map((member) => member.id));
-	if (entries.get().every((entry) => known.has(entry.owner))) return;
-	entries.set(entries.get().map((entry) => (known.has(entry.owner) ? entry : { ...entry, owner: me.get() })));
+	if (currentEntries.get().every((entry) => known.has(entry.owner))) return;
+	currentEntries.set(currentEntries.get().map((entry) => (known.has(entry.owner) ? entry : { ...entry, owner: me.get() })));
 }
 
 /** Members see, and may correct, their own entries and every shared entry. */

@@ -3,7 +3,7 @@
  * a key derived from their PIN (PBKDF2-SHA-256, AES-256-GCM). The PIN never
  * leaves the browser, and the file holds only the salt, IV and ciphertext.
  */
-import { type Entry, entries, newEntry } from './budget';
+import { currentEntries, type Entry, newEntry } from './budget';
 
 export const BACKUP_FORMAT = 'household-budget-backup';
 const VERSION = 1;
@@ -46,7 +46,7 @@ export const backupOf = (owner: string, name: string, currency: string): Backup 
 	exportedAt: new Date().toISOString(),
 	member: { name },
 	currency,
-	entries: entries.get().filter((entry) => entry.owner === owner)
+	entries: currentEntries.get().filter((entry) => entry.owner === owner)
 });
 
 export async function encrypt(backup: Backup, pin: string): Promise<EncryptedBackup> {
@@ -95,14 +95,14 @@ export const isEncrypted = (file: Backup | EncryptedBackup): file is EncryptedBa
  * entries it imported.
  */
 export function restore(backup: Backup, owner: string): number {
-	const current = entries.get();
+	const current = currentEntries.get();
 	const byId = new Map(current.map((entry) => [entry.id, entry]));
 	const incoming = backup.entries.map((entry) => {
 		const clash = byId.get(entry.id);
 		return { ...newEntry({ owner }), ...entry, owner, id: clash && clash.owner !== owner ? crypto.randomUUID() : entry.id };
 	});
 	const replaced = new Set(incoming.map((entry) => entry.id));
-	entries.set([...current.filter((entry) => !replaced.has(entry.id)), ...incoming]);
+	currentEntries.set([...current.filter((entry) => !replaced.has(entry.id)), ...incoming]);
 	return incoming.length;
 }
 

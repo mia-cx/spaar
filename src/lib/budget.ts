@@ -112,8 +112,8 @@ export const newEntry = (fields: EntryFields & Pick<Entry, 'owner'>): Entry => (
 	...fields
 });
 
-/** Every entry of every household member, persisted to localStorage. */
-export const entries = persistentAtom<Entry[]>('budget:entries', [], {
+/** Every entry of every household member as the budget stands today, persisted to localStorage. */
+export const currentEntries = persistentAtom<Entry[]>('budget:entries', [], {
 	encode: JSON.stringify,
 	// Older entries miss fields added since: owner and visibility, and `deductions`, which replaced a single `deduction`.
 	decode: (raw) =>
@@ -124,13 +124,74 @@ export const entries = persistentAtom<Entry[]>('budget:entries', [], {
 		}))
 });
 
-export const addEntries = (added: Entry[]) => entries.set([...entries.get(), ...added]);
+/** Which budget the app shows and edits: today's, or a projection of a future situation. */
+export type Environment = 'current' | 'projected';
+export const environment = persistentAtom<Environment>('budget:environment', 'current');
+
+/**
+ * How the projected budget differs from the current one: entries it changes
+ * or adds, in full by id, and ids it removes. Entries it leaves alone follow
+ * the current budget.
+ */
+export interface Projection {
+	changed: Record<string, Entry>;
+	removed: string[];
+}
+const NO_PROJECTION: Projection = { changed: {}, removed: [] };
+export const projection = persistentAtom<Projection>('budget:projection', NO_PROJECTION, {
+	encode: JSON.stringify,
+	decode: JSON.parse
+});
+
+/** `current` with `projection`'s changes applied. */
+export function project(current: readonly Entry[], { changed, removed }: Projection): Entry[] {
+	const gone = new Set(removed);
+	const known = new Set(current.map((entry) => entry.id));
+	return [
+		...current.filter((entry) => !gone.has(entry.id)).map((entry) => changed[entry.id] ?? entry),
+		...Object.values(changed).filter((entry) => !known.has(entry.id))
+	];
+}
+
+/** The projection that turns `current` into `projected`. */
+export function projectionOf(current: readonly Entry[], projected: readonly Entry[]): Projection {
+	const before = new Map(current.map((entry) => [entry.id, entry]));
+	const changed: Record<string, Entry> = {};
+	for (const entry of projected) {
+		const was = before.get(entry.id);
+		if (entry !== was && JSON.stringify(entry) !== JSON.stringify(was)) changed[entry.id] = entry;
+	}
+	const kept = new Set(projected.map((entry) => entry.id));
+	return { changed, removed: current.filter((entry) => !kept.has(entry.id)).map((entry) => entry.id) };
+}
+
+/** The entries of the budget being shown: today's, or the projected ones. Change them with `setEntries`. */
+export const entries = computed([currentEntries, projection, environment], (current, changes, shown) =>
+	shown === 'projected' ? project(current, changes) : current
+);
+
+/** Replaces the entries of the budget being shown: today's, or the projection's differences from them. */
+export function setEntries(list: Entry[]) {
+	if (environment.get() === 'projected') projection.set(projectionOf(currentEntries.get(), list));
+	else currentEntries.set(list);
+}
+
+/** Makes the projection today's budget and starts the next one from it. */
+export function adoptProjection() {
+	currentEntries.set(project(currentEntries.get(), projection.get()));
+	projection.set(NO_PROJECTION);
+}
+
+/** Throws the projection away: the projected budget is today's again. */
+export const discardProjection = () => projection.set(NO_PROJECTION);
+
+export const addEntries = (added: Entry[]) => setEntries([...entries.get(), ...added]);
 
 export const updateEntry = (id: string, fields: EntryFields) =>
-	entries.set(entries.get().map((entry) => (entry.id === id ? { ...entry, ...fields } : entry)));
+	setEntries(entries.get().map((entry) => (entry.id === id ? { ...entry, ...fields } : entry)));
 
 export const removeEntries = (ids: ReadonlySet<string>) =>
-	entries.set(entries.get().filter((entry) => !ids.has(entry.id)));
+	setEntries(entries.get().filter((entry) => !ids.has(entry.id)));
 
 export const categoryOf = (entry: Entry) => entry.category.trim() || UNCATEGORISED;
 /** Periods an amount can be spread over, in months. */

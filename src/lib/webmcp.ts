@@ -3,6 +3,7 @@ import {
 	addEntries,
 	describeFrequency,
 	displayCurrency,
+	environment,
 	isDerived,
 	type Entry,
 	type EntryFields,
@@ -160,7 +161,12 @@ const nameOf = (id: string) => memberNames.get().get(id) ?? 'Unknown';
 
 const perMonth = () => {
 	const { totalIn, totalOut } = totalsByCategory(visible());
-	return { currency: displayCurrency.get(), perMonth: { in: round(totalIn), out: round(totalOut), left: round(totalIn - totalOut) } };
+	return {
+		// Which budget the tools read and change: today's, or the projection the person switched to.
+		budget: environment.get(),
+		currency: displayCurrency.get(),
+		perMonth: { in: round(totalIn), out: round(totalOut), left: round(totalIn - totalOut) }
+	};
 };
 
 /** The entry `id` if the current member may change it, else a message saying why not. */

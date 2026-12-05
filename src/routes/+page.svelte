@@ -7,6 +7,8 @@
 		type Entry,
 		describeFrequency,
 		displayCurrency,
+		environment,
+		projection,
 		type EntryFields,
 		formatMoney,
 		formatSigned,
@@ -68,6 +70,8 @@
 	let held = $state.raw<EntryGroup[]>();
 	const groups = $derived(held ? hold(live, held) : live);
 	const grouped = $derived($entriesView.group !== 'none');
+	/** Entries the projection changed or added, marked while it is shown. */
+	const projected = $derived(new Set($environment === 'projected' ? Object.keys($projection.changed) : []));
 	/** Money in and out per month across every row, calculated ones included. */
 	const monthTotal = $derived(
 		live.flatMap((group) => group.entries).reduce(
@@ -554,7 +558,8 @@
 						onchange={() => addRelated(entry.id)}
 						oncontextmenu={(e) => openMenu(e, entry)}
 					>
-						<td class="pl-1">
+						<td class="pl-1 {projected.has(entry.id) ? 'shadow-[inset_3px_0_var(--color-accent)]' : ''}">
+							{#if projected.has(entry.id)}<span class="sr-only">Changed in the projection.</span>{/if}
 							{#if split || entry.amount < 0}
 								<button
 									type="button"

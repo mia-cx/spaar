@@ -6,6 +6,7 @@
 	import { entries, moneySettings } from '#lib/budget.js';
 	import { accounts, categories, defaultCurrency, ensureHousehold, locked, me } from '#lib/household.js';
 	import { ensureRates } from '#lib/rates.js';
+	import EnvironmentSwitch from '#lib/EnvironmentSwitch.svelte';
 	import MemberMenu from '#lib/MemberMenu.svelte';
 	import PinForm from '#lib/PinForm.svelte';
 	import { exposeBudgetTools } from '#lib/webmcp.js';
@@ -35,6 +36,7 @@
 	<header class="flex flex-wrap items-center gap-3">
 		<span class="mr-auto text-lg font-semibold tracking-tight">Household budget</span>
 		{#if !$locked}
+			<EnvironmentSwitch />
 			<nav class="flex gap-1 rounded-lg bg-field p-1 text-sm">
 				{#each links as { href, label } (href)}
 					<a

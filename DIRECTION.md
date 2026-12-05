@@ -21,4 +21,5 @@
 - Related entries are added once per source entry, marked as estimates until the owner changes or keeps the amount.
 - Amounts keep their own currency. Tax and benefits are worked out in euros; the budget is then shown in the viewer's display currency at the latest ECB rate or a 30-day or 1-year average (Frankfurter API). Entries in a currency without a known rate are left out of totals rather than counted as euros.
 - Backups hold one member's own entries only. Encrypted backups derive an AES-256-GCM key from that member's PIN (PBKDF2, a million iterations); importing adds the entries to whoever is using the app and never overwrites another member's entry.
+- One projected budget sits beside the current one for future situations. It stores only its differences (entries it changes or adds, ids it removes), so today's edits still reach every entry it leaves alone; it can be made current or discarded. Backups hold today's entries.
 - Client-only SvelteKit with adapter-static.

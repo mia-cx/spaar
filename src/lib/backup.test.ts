@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Backup, decrypt, encrypt, readBackup, restore } from './backup';
-import { entries, newEntry } from './budget';
+import { currentEntries, entries, newEntry } from './budget';
 
 const backup = (owner: string, ids: string[]): Backup => ({
 	format: 'household-budget-backup',
@@ -32,7 +32,7 @@ describe('backups', () => {
 
 	// Proves: importing replaces your own copies, and never overwrites another member's entry with the same id.
 	it('restores into the current member without touching others', () => {
-		entries.set([
+		currentEntries.set([
 			{ ...newEntry({ owner: 'mia', purpose: 'old rent', amount: -900 }), id: 'rent' },
 			{ ...newEntry({ owner: 'sam', purpose: 'sam gym', amount: -30 }), id: 'gym' }
 		]);

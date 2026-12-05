@@ -1,5 +1,5 @@
 import { atom } from 'nanostores';
-import { addEntries, type Entry, type EntryFields, entries, newEntry, removeEntries, spread, type TaxKind } from './budget';
+import { addEntries, type Entry, type EntryFields, entries, newEntry, removeEntries, spread, type TaxKind, updateEntry } from './budget';
 
 /** An entry that usually comes with another one, with a typical Dutch amount as an estimate. */
 interface Companion {
@@ -180,7 +180,7 @@ export function addRelated(id: string): Entry[] {
 			return newEntry({ ...fields, owner: source.owner });
 		});
 
-	entries.set(entries.get().map((entry) => (entry.id === id ? { ...entry, relatedAdded: true } : entry)));
+	updateEntry(id, { relatedAdded: true });
 	if (!added.length) return [];
 	addEntries(added);
 	lastRelated.set({ source: source.purpose || source.category, ids: added.map((entry) => entry.id) });
