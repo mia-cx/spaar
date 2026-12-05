@@ -9,12 +9,14 @@
 	import EnvironmentSwitch from '#lib/EnvironmentSwitch.svelte';
 	import MemberMenu from '#lib/MemberMenu.svelte';
 	import PinForm from '#lib/PinForm.svelte';
+	import { recordEdits } from '#lib/replica.js';
 	import { exposeBudgetTools } from '#lib/webmcp.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
 	ensureHousehold();
+	$effect(recordEdits);
 	$effect(exposeBudgetTools);
 	// Exchange rates for every currency in use, the default and the display currency; refreshed daily.
 	$effect(() => {

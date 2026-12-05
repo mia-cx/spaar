@@ -62,6 +62,31 @@ export interface Entry {
 }
 
 /**
+ * The conflict group of every entry field, for sync: two devices editing different groups of one
+ * entry both keep their edit; within a group the later edit wins. A new field must pick a group.
+ */
+export const ENTRY_GROUPS = {
+	party: 'what',
+	purpose: 'what',
+	category: 'what',
+	account: 'what',
+	amount: 'money',
+	currency: 'money',
+	tax: 'money',
+	deductions: 'money',
+	parts: 'money',
+	withheld: 'money',
+	every: 'schedule',
+	unit: 'schedule',
+	date: 'schedule',
+	owner: 'sharing',
+	visibility: 'sharing',
+	shares: 'sharing',
+	estimate: 'flags',
+	relatedAdded: 'flags'
+} as const satisfies Record<Exclude<keyof Entry, 'id'>, string>;
+
+/**
  * How an income entry is taxed (Dutch box 1):
  * - net: paid after tax, like most payslips; nothing to calculate.
  * - wage / benefit / wajong: gross, with tax withheld by the employer or UWV; the budget counts the calculated net.
