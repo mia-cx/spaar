@@ -111,4 +111,22 @@ describe('a business in the household', () => {
 		expect(benefits.find((entry) => entry.purpose === 'Huurtoeslag')?.amount).toBe(307);
 		expect(benefits.filter((entry) => entry.owner === 'shop')).toEqual([]);
 	});
+
+	// Proves: a member at another address, with their own rent and income, changes nothing about this
+	// home's toeslagen and gets none calculated: Marina's official example still gives €307.
+	it('leaves out a member who lives at another address', () => {
+		const people = [
+			{ id: 'marina', name: 'Marina' },
+			{ id: 'sam', name: 'Sam', elsewhere: true }
+		];
+		const list = [
+			newEntry({ owner: 'marina', tax: 'wage', amount: 29_000, every: 1, unit: 'year', date: '2026-01-25' }),
+			newEntry({ owner: 'marina', purpose: 'Rent', amount: -710, date: '2026-01-01' }),
+			newEntry({ owner: 'sam', tax: 'self', amount: 30_000, every: 1, unit: 'year', date: '2026-01-25' }),
+			newEntry({ owner: 'sam', purpose: 'Rent', amount: -950, date: '2026-01-31' })
+		];
+		const benefits = benefitEntries(list, people, 2026);
+		expect(benefits.find((entry) => entry.purpose === 'Huurtoeslag')?.amount).toBe(307);
+		expect(benefits.filter((entry) => entry.owner === 'sam')).toEqual([]);
+	});
 });

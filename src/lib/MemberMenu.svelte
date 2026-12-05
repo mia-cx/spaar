@@ -15,6 +15,7 @@
 		removeMember,
 		renameMember,
 		setBusiness,
+		setElsewhere,
 		setPartner,
 		switchMember
 	} from './household';
@@ -166,6 +167,17 @@
 				/>
 				This is a business
 			</label>
+			{#if !current?.business}
+				<label class="flex cursor-pointer items-center gap-2 text-sm">
+					<input
+						type="checkbox"
+						class="accent-accent"
+						checked={Boolean(current?.elsewhere)}
+						onchange={(e) => setElsewhere($me, e.currentTarget.checked)}
+					/>
+					Lives at another address
+				</label>
+			{/if}
 			{#if $members.length > 1 && !current?.business}
 				<label class="flex flex-col gap-1 text-xs text-muted">
 					Toeslagpartner

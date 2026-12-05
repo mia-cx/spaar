@@ -141,14 +141,14 @@ const benefitEntry = (owner: string, purpose: string, monthly: number, year: num
  * The zorgtoeslag and huurtoeslag the household is entitled to, as monthly
  * income entries. Zorgtoeslag goes to each member, or once to a member and
  * their toeslagpartner together. Huurtoeslag goes to whoever pays the rent,
- * counting everyone's income, as all adults at the address count. Businesses
- * in the household are left out of both.
+ * counting everyone's income, as all adults at the address count. Businesses,
+ * and members who live at another address, are left out of both.
  */
 export function benefitEntries(list: readonly Entry[], members: readonly Member[], year: number): Entry[] {
 	const incomes = incomeByMember(list, year);
 	const incomeOf = (id: string) => incomes.get(id)?.assessable ?? 0;
-	// Businesses are not people: they get no toeslagen and do not live in the home.
-	const people = members.filter((member) => !member.business);
+	// Businesses are not people, and members elsewhere have their own home and housemates: neither counts here.
+	const people = members.filter((member) => !member.business && !member.elsewhere);
 	const known = new Set(people.map((member) => member.id));
 	const entries: Entry[] = [];
 
@@ -163,7 +163,7 @@ export function benefitEntries(list: readonly Entry[], members: readonly Member[
 	}
 
 	// Only the bare rent (kale huur) counts: a rent entry's parts, like service costs, do not.
-	const rents = list.filter(isRent);
+	const rents = list.filter((entry) => isRent(entry) && known.has(entry.owner));
 	const rent = rents.reduce((sum, entry) => sum + spread({ ...entry, amount: Math.abs(entry.amount) - lineTotal(entry.parts) }), 0);
 	if (rent > 0) {
 		const amount = huurtoeslag({

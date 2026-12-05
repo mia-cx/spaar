@@ -24,6 +24,8 @@ export interface Member {
 	partner?: string;
 	/** A business, like a sole proprietorship, kept beside the people: no toeslagen, not part of the home. */
 	business?: boolean;
+	/** Lives at another address: left out of this home's toeslagen, so their own toeslagen are entered as income. */
+	elsewhere?: boolean;
 	/** Set when the member protects themselves with a PIN. */
 	pin?: PinLock;
 }
@@ -56,6 +58,8 @@ const updateMember = (id: string, fields: Partial<Member>) =>
 	members.set(members.get().map((member) => (member.id === id ? { ...member, ...fields } : member)));
 
 export const setBusiness = (id: string, business: boolean) => updateMember(id, { business: business || undefined });
+
+export const setElsewhere = (id: string, elsewhere: boolean) => updateMember(id, { elsewhere: elsewhere || undefined });
 
 export const renameMember = (id: string, name: string) => updateMember(id, { name });
 
