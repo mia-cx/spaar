@@ -13,6 +13,8 @@ A household budget: each member types in their own income and expenses, then eve
 - **Entries** (`/`): one row per recurring payment or income. Negative amounts are money out. The date is any day it is paid; the schedule repeats from there. "Others see" keeps an entry private: other members see it only inside its category total, a "Personal" total or a "Household" total, spread evenly over the year. Drag a column header's edge to resize it; double-click the edge to reset.
 - **Overview** (`/overview`): totals per category in several periods side by side (averaged), or month by month as payments land (by date), plus charts for months, weeks, running balance and recipients. Expand a category and click an entry to correct it.
 
+- **Dutch tax and toeslagen**: each income entry says how it is taxed (net, gross wage or benefit with tax withheld, gross with tax you pay yourself, or untaxed). Tax is worked out per person on their whole year: withheld income shows as net, self-filed income adds a monthly "Tax to set aside". With "Calculate toeslagen" on (person menu), zorgtoeslag and huurtoeslag appear as income. All of it is an estimate: 2026 rules are official, 2027 tax rates are expected, and sources are in `docs/research/`.
+
 Members can edit their own entries and every shared entry; only the owner changes what others see. PINs work like a streaming-app profile PIN: they keep housemates out of each other's entries in the app, but nothing is encrypted. Only a salted PBKDF2 hash of each PIN is stored. A forgotten PIN can't be reset yet.
 
 ## Agents
@@ -35,5 +37,6 @@ WebMCP runs in Chrome 149+ behind `chrome://flags/#enable-webmcp-testing` (or th
 pnpm install
 pnpm dev
 pnpm check
+pnpm test    # Dutch tax and toeslagen against official examples
 pnpm build   # static site in build/
 ```
