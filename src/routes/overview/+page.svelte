@@ -349,7 +349,7 @@
 				</div>
 			</div>
 
-			<div class="overflow-x-auto rounded-xl border border-line bg-surface">
+			<div class="relative overflow-x-auto rounded-xl border border-line bg-surface">
 				{#if settings.mode === 'average'}
 					<table class="tabular w-full text-sm">
 						<thead class="text-muted">

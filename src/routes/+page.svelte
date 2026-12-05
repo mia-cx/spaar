@@ -455,7 +455,7 @@
 		</div>
 	</div>
 
-	<div class="overflow-x-auto rounded-xl border border-line bg-surface">
+	<div class="relative overflow-x-auto rounded-xl border border-line bg-surface">
 		<table
 			class="tabular w-full table-fixed text-sm [&>tbody:last-child>tr:last-child]:border-0"
 			style:min-width="{minWidth}px"
