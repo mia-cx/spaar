@@ -3,8 +3,9 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
-	import { categories, ensureHousehold } from '#lib/household.js';
+	import { categories, ensureHousehold, locked, me } from '#lib/household.js';
 	import MemberMenu from '#lib/MemberMenu.svelte';
+	import PinForm from '#lib/PinForm.svelte';
 	import { exposeBudgetTools } from '#lib/webmcp.js';
 	import type { LayoutProps } from './$types';
 
@@ -26,21 +27,31 @@
 <div class="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-8 sm:px-8">
 	<header class="flex flex-wrap items-center gap-3">
 		<span class="mr-auto text-lg font-semibold tracking-tight">Household budget</span>
-		<nav class="flex gap-1 rounded-lg bg-field p-1 text-sm">
-			{#each links as { href, label } (href)}
-				<a
-					{href}
-					aria-current={page.url.pathname === href ? 'page' : undefined}
-					class="rounded-md px-3 py-1.5 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-sm"
-				>
-					{label}
-				</a>
-			{/each}
-		</nav>
+		{#if !$locked}
+			<nav class="flex gap-1 rounded-lg bg-field p-1 text-sm">
+				{#each links as { href, label } (href)}
+					<a
+						{href}
+						aria-current={page.url.pathname === href ? 'page' : undefined}
+						class="rounded-md px-3 py-1.5 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-sm"
+					>
+						{label}
+					</a>
+				{/each}
+			</nav>
+		{/if}
 		<MemberMenu />
 	</header>
 
-	{@render children()}
+	{#if $locked}
+		<main class="mx-auto mt-16 w-full max-w-xs rounded-xl border border-line bg-surface p-5">
+			{#key $me}
+				<PinForm task={{ kind: 'open', memberId: $me }} ondone={() => {}} />
+			{/key}
+		</main>
+	{:else}
+		{@render children()}
+	{/if}
 </div>
 
 <datalist id="categories">

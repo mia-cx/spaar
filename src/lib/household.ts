@@ -1,10 +1,13 @@
 import { persistentAtom } from '@nanostores/persistent';
 import { computed } from 'nanostores';
 import { categoryOf, type Entry, entries, newEntry, spread, totalsByCategory } from './budget';
+import { checkPin, createPinLock, type PinLock } from './pin';
 
 export interface Member {
 	id: string;
 	name: string;
+	/** Set when the member protects themselves with a PIN. */
+	pin?: PinLock;
 }
 
 const json = { encode: JSON.stringify, decode: JSON.parse };
@@ -14,20 +17,58 @@ export const members = persistentAtom<Member[]>('budget:members', [], json);
 /** The member using the app on this device. */
 export const me = persistentAtom<string>('budget:me', '');
 
+/** True while the current member sits behind their PIN: the app shows only the lock screen. */
+export const locked = persistentAtom<boolean>('budget:locked', false, json);
+
+const memberById = (id: string) => members.get().find((member) => member.id === id);
+
 export function addMember(name: string): Member {
 	const member = { id: crypto.randomUUID(), name };
 	members.set([...members.get(), member]);
 	return member;
 }
 
-export const renameMember = (id: string, name: string) =>
-	members.set(members.get().map((member) => (member.id === id ? { ...member, name } : member)));
+const updateMember = (id: string, fields: Partial<Member>) =>
+	members.set(members.get().map((member) => (member.id === id ? { ...member, ...fields } : member)));
+
+export const renameMember = (id: string, name: string) => updateMember(id, { name });
+
+/**
+ * Makes `id` the current member. A member with a PIN opens only with it;
+ * returns false when the PIN is missing or wrong.
+ */
+export async function switchMember(id: string, pin = ''): Promise<boolean> {
+	const member = memberById(id);
+	if (!member) return false;
+	if (member.pin && !(id === me.get() && !locked.get()) && !(await checkPin(member.pin, pin))) return false;
+	me.set(id);
+	locked.set(false);
+	return true;
+}
+
+/** Puts the current member behind their PIN until someone enters it or switches to another member. */
+export const lock = () => locked.set(Boolean(memberById(me.get())?.pin));
+
+/** Sets, changes (`pin`) or removes (`undefined`) the current member's PIN; an existing PIN must be confirmed. */
+export async function setPin(pin: string | undefined, currentPin = ''): Promise<boolean> {
+	const member = memberById(me.get());
+	if (!member) return false;
+	if (member.pin && !(await checkPin(member.pin, currentPin))) return false;
+	updateMember(member.id, { pin: pin === undefined ? undefined : await createPinLock(pin) });
+	return true;
+}
+
+/** Shows `id` as the current member, behind their PIN when they have one. */
+function openAs(id: string) {
+	me.set(id);
+	locked.set(Boolean(memberById(id)?.pin));
+}
 
 /** Removes a member who owns no entries. */
 export function removeMember(id: string) {
 	if (entries.get().some((entry) => entry.owner === id)) return;
 	members.set(members.get().filter((member) => member.id !== id));
-	if (me.get() === id) me.set(members.get()[0]?.id ?? '');
+	if (me.get() === id && members.get().length) openAs(members.get()[0].id);
 }
 
 export const findMember = (name: string) =>
@@ -36,7 +77,7 @@ export const findMember = (name: string) =>
 /** Makes sure someone is using the app and every entry has a known owner. Run once at start. */
 export function ensureHousehold() {
 	if (!members.get().length) me.set(addMember('Me').id);
-	if (!members.get().some((member) => member.id === me.get())) me.set(members.get()[0].id);
+	if (!memberById(me.get())) openAs(members.get()[0].id);
 	const known = new Set(members.get().map((member) => member.id));
 	if (entries.get().every((entry) => known.has(entry.owner))) return;
 	entries.set(entries.get().map((entry) => (known.has(entry.owner) ? entry : { ...entry, owner: me.get() })));
@@ -76,10 +117,15 @@ export function visibleTo(list: readonly Entry[], viewer: string): Entry[] {
 	return [...visible, ...folded.values()];
 }
 
-export const visibleEntries = computed([entries, me], visibleTo);
+/** What the current member sees; nothing while they are locked. */
+export const visibleEntries = computed([entries, me, locked], (list, viewer, isLocked) =>
+	isLocked ? [] : visibleTo(list, viewer)
+);
 
 /** Entries the current member added; the entries page lists only these. */
-export const myEntries = computed([entries, me], (list, viewer) => list.filter((entry) => entry.owner === viewer));
+export const myEntries = computed([entries, me, locked], (list, viewer, isLocked) =>
+	isLocked ? [] : list.filter((entry) => entry.owner === viewer)
+);
 
 export const totals = computed(visibleEntries, totalsByCategory);
 

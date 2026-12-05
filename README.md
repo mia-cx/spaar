@@ -9,15 +9,15 @@
 
 A household budget: each member types in their own income and expenses, then everyone reads the combined budget by category, period and date. Everything stays in this browser.
 
-- **Members**: switch between people from the menu at the top right. The Entries page lists the entries of the person using the app; new entries always start there.
+- **Members**: switch between people from the menu at the top right. Anyone can set a 4–8 digit PIN; switching to them then asks for it, and Lock puts the app behind it. The Entries page lists the entries of the person using the app; new entries always start there.
 - **Entries** (`/`): one row per recurring payment or income. Negative amounts are money out. The date is any day it is paid; the schedule repeats from there. "Others see" keeps an entry private: other members see it only inside its category total, a "Personal" total or a "Household" total, spread evenly over the year. Drag a column header's edge to resize it; double-click the edge to reset.
 - **Overview** (`/overview`): totals per category in several periods side by side (averaged), or month by month as payments land (by date), plus charts for months, weeks, running balance and recipients. Expand a category and click an entry to correct it.
 
-Members can edit their own entries and every shared entry; only the owner changes what others see. Privacy here is a courtesy between people sharing one device, not a security boundary: anyone can switch members.
+Members can edit their own entries and every shared entry; only the owner changes what others see. PINs work like a streaming-app profile PIN: they keep housemates out of each other's entries in the app, but nothing is encrypted. Only a salted PBKDF2 hash of each PIN is stored. A forgotten PIN can't be reset yet.
 
 ## Agents
 
-The app registers [WebMCP](https://webmachinelearning.github.io/webmcp/) tools on every page. They act as the member using the app and see what that member sees:
+The app registers [WebMCP](https://webmachinelearning.github.io/webmcp/) tools on every page. They act as the member using the app, see what that member sees, and refuse to work while the app is locked:
 
 | Tool | Does |
 | --- | --- |

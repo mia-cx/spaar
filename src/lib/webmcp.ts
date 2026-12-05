@@ -16,7 +16,7 @@ import {
 	type Visibility
 } from './budget';
 import { formatDay, MONTH_NAMES, yearView } from './calendar';
-import { addMember, canEdit, findMember, isAggregate, me, memberNames, visibleTo } from './household';
+import { addMember, canEdit, findMember, isAggregate, locked, me, memberNames, visibleTo } from './household';
 
 /** Registers a WebMCP tool when the browser supports it; returns its unregister function. */
 export function exposeTool<const I extends object = object, const O extends object = object>(
@@ -102,10 +102,16 @@ function editable(id: string): Entry | string {
 	return entry;
 }
 
+const LOCKED = 'The budget is locked. Ask the person using this device to unlock it, then try again.';
+
+/** Like exposeTool, but the tool answers with LOCKED while the current member is behind their PIN. */
+const exposeBudgetTool = <const I extends object>(tool: WebMCP.ModelContextToolFromSchema<I>) =>
+	exposeTool({ ...tool, execute: (input, options) => (locked.get() ? LOCKED : tool.execute(input, options)) });
+
 /** Registers the budget tools; returns a function that unregisters them all. */
 export function exposeBudgetTools(): () => void {
 	const unregister = [
-		exposeTool({
+		exposeBudgetTool({
 			name: 'add-budget-entries',
 			description:
 				'Adds recurring payments and income to the household budget in one go. Use it to seed or extend the budget. Adds nothing if any entry is invalid, and says which to fix.',
@@ -134,7 +140,11 @@ export function exposeBudgetTools(): () => void {
 				const parsed = input.map((item, index) => {
 					const fields = readFields(item);
 					if (typeof fields === 'string') problems.push(`entries[${index}]: ${fields}`);
-					return { fields: typeof fields === 'string' ? {} : fields, owner: item.owner?.trim() };
+					const owner = item.owner?.trim();
+					const member = owner ? findMember(owner) : undefined;
+					if (member?.pin && member.id !== me.get())
+						problems.push(`entries[${index}]: ${member.name} has a PIN, so only they can add their entries.`);
+					return { fields: typeof fields === 'string' ? {} : fields, owner };
 				});
 				if (problems.length) return `Added nothing. Fix and resend all entries:\n${problems.join('\n')}`;
 				const added = parsed.map(({ fields, owner }) =>
@@ -144,7 +154,7 @@ export function exposeBudgetTools(): () => void {
 				return { added: added.length, ids: added.map((entry) => entry.id), ...perMonth() };
 			}
 		}),
-		exposeTool({
+		exposeBudgetTool({
 			name: 'list-budget-entries',
 			description:
 				'Lists the budget entries the current member can see, with ids, plus other members\' private entries as totals only. Amounts are per payment; negative is money out.',
@@ -164,7 +174,7 @@ export function exposeBudgetTools(): () => void {
 				};
 			}
 		}),
-		exposeTool({
+		exposeBudgetTool({
 			name: 'get-budget-overview',
 			description: `Summarises the household budget in ${CURRENCY}: income and spending per category per month, and the heaviest months and weeks of a year by date.`,
 			inputSchema: {
@@ -192,7 +202,7 @@ export function exposeBudgetTools(): () => void {
 				};
 			}
 		}),
-		exposeTool({
+		exposeBudgetTool({
 			name: 'update-budget-entry',
 			description:
 				'Changes fields of one budget entry by id: your own, or any shared entry. Only the owner can change visibility. Omitted fields stay as they are.',
@@ -211,7 +221,7 @@ export function exposeBudgetTools(): () => void {
 				return { updated: id, ...perMonth() };
 			}
 		}),
-		exposeTool({
+		exposeBudgetTool({
 			name: 'delete-budget-entries',
 			description: 'Deletes budget entries by id (your own or shared ones), or all of your own entries with all: true.',
 			inputSchema: {
