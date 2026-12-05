@@ -35,6 +35,8 @@ export interface Entry {
 	category: string;
 	/** ISO currency of `amount`, `deductions` and `parts`; unset means the household's default currency. */
 	currency?: string;
+	/** The bank account the money moves through, as the household names it. */
+	account?: string;
 	/** How income is taxed; unset means net. See TAX_KINDS. */
 	tax?: TaxKind;
 	/** Taken off a gross wage or benefit before tax, per payment, like a pension contribution or ANW-hiaat. Lowers taxable income and the net. */

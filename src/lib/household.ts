@@ -21,6 +21,8 @@ export interface Member {
 	name: string;
 	/** Toeslagpartner: their incomes count together for benefits. */
 	partner?: string;
+	/** A business, like a sole proprietorship, kept beside the people: no toeslagen, not part of the home. */
+	business?: boolean;
 	/** Set when the member protects themselves with a PIN. */
 	pin?: PinLock;
 }
@@ -51,6 +53,8 @@ export function addMember(name: string): Member {
 
 const updateMember = (id: string, fields: Partial<Member>) =>
 	members.set(members.get().map((member) => (member.id === id ? { ...member, ...fields } : member)));
+
+export const setBusiness = (id: string, business: boolean) => updateMember(id, { business: business || undefined });
 
 export const renameMember = (id: string, name: string) => updateMember(id, { name });
 
@@ -224,6 +228,11 @@ export const myEntries = computed([entries, me, locked], (list, viewer, isLocked
 );
 
 export const totals = computed(visibleEntries, totalsByCategory);
+
+/** Account names in use, for suggestions while typing. */
+export const accounts = computed(visibleEntries, (list) => [
+	...new Set(list.map((entry) => entry.account?.trim()).filter((account): account is string => Boolean(account)))
+]);
 
 /** Categories in first-use order, for suggestions while typing. */
 export const categories = computed(visibleEntries, (list) => [

@@ -50,6 +50,7 @@ const ENTRY_FIELDS = {
 	},
 	date: { type: 'string', description: 'Any date it is paid, YYYY-MM-DD. Repeats from there. Defaults to today.' },
 	category: { type: 'string', description: 'Budget category, e.g. "Housing". Reuse existing ones.' },
+	account: { type: 'string', description: 'Bank account the money moves through, by the household\'s name for it. Reuse existing ones.' },
 	visibility: {
 		type: 'string',
 		enum: VISIBILITY_KEYS,
@@ -105,6 +106,7 @@ interface FieldInput {
 	parts?: { label: string; amount: number }[];
 	withheld?: number;
 	currency?: string;
+	account?: string;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

@@ -9,7 +9,7 @@
 	import { currencies } from './rates';
 	import { type Entry, TAX_KINDS, type TaxKind, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
 
-	export { amount, category, date, frequency, party, purpose, taxation, visibility };
+	export { account, amount, category, date, frequency, party, purpose, taxation, visibility };
 
 	const nameOf = (entry: Entry) => entry.party || entry.purpose || 'this entry';
 
@@ -160,6 +160,17 @@
 		class={field}
 		value={entry.date}
 		onchange={(e) => e.currentTarget.value && updateEntry(entry.id, { date: e.currentTarget.value })}
+	/>
+{/snippet}
+
+{#snippet account(entry: Entry, field: string)}
+	<input
+		aria-label="Account for {nameOf(entry)}"
+		list="accounts"
+		placeholder="Account"
+		class={field}
+		value={entry.account ?? ''}
+		oninput={(e) => updateEntry(entry.id, { account: e.currentTarget.value || undefined })}
 	/>
 {/snippet}
 

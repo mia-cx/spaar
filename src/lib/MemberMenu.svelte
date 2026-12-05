@@ -13,6 +13,7 @@
 		myEntries,
 		removeMember,
 		renameMember,
+		setBusiness,
 		setPartner,
 		switchMember
 	} from './household';
@@ -152,7 +153,16 @@
 					</button>
 				{/if}
 			</div>
-			{#if $members.length > 1}
+			<label class="flex cursor-pointer items-center gap-2 text-sm">
+				<input
+					type="checkbox"
+					class="accent-accent"
+					checked={Boolean(current?.business)}
+					onchange={(e) => setBusiness($me, e.currentTarget.checked)}
+				/>
+				This is a business
+			</label>
+			{#if $members.length > 1 && !current?.business}
 				<label class="flex flex-col gap-1 text-xs text-muted">
 					Toeslagpartner
 					<select
@@ -161,7 +171,7 @@
 						onchange={(e) => setPartner($me, e.currentTarget.value || undefined)}
 					>
 						<option value="">None</option>
-						{#each $members.filter((member) => member.id !== $me) as member (member.id)}
+						{#each $members.filter((member) => member.id !== $me && !member.business) as member (member.id)}
 							<option value={member.id}>{member.name || 'Unnamed'}</option>
 						{/each}
 					</select>

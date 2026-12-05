@@ -70,6 +70,7 @@
 		{ key: 'every', label: 'Every', width: 170, cell: fields.frequency },
 		{ key: 'date', label: 'Date', width: 150, cell: fields.date },
 		{ key: 'category', label: 'Category', width: 150, cell: fields.category },
+		{ key: 'account', label: 'Account', width: 160, cell: fields.account },
 		{ key: 'visibility', label: 'Others see', width: 210, cell: fields.visibility },
 		{ key: 'perMonth', label: 'Per month', width: 130, cell: perMonth, end: true }
 	];

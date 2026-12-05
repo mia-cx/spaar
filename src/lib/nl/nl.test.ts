@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Entry, newEntry } from '../budget';
-import { huurtoeslag, zorgtoeslag } from './benefits';
+import { benefitEntries, huurtoeslag, zorgtoeslag } from './benefits';
 import { breakdowns, incomeByMember, withNet } from './income';
 import { incomeTax } from './tax';
 
@@ -92,5 +92,23 @@ describe('payslip withholding', () => {
 			date: '2026-11-24'
 		});
 		expect(breakdowns([salary], 2026).get(salary.id)!.net).toBeCloseTo(2_670, 2);
+	});
+});
+
+describe('a business in the household', () => {
+	// Proves: a business member gets no zorgtoeslag and is not counted in the home: Marina's official
+	// huurtoeslag example (single, €29,000, rent €710 → €307) still holds with a business beside her.
+	it('is left out of toeslagen', () => {
+		const people = [
+			{ id: 'marina', name: 'Marina' },
+			{ id: 'shop', name: 'Shop', business: true }
+		];
+		const list = [
+			newEntry({ owner: 'marina', tax: 'wage', amount: 29_000, every: 1, unit: 'year', date: '2026-01-25' }),
+			newEntry({ owner: 'marina', purpose: 'Rent', amount: -710, date: '2026-01-01' })
+		];
+		const benefits = benefitEntries(list, people, 2026);
+		expect(benefits.find((entry) => entry.purpose === 'Huurtoeslag')?.amount).toBe(307);
+		expect(benefits.filter((entry) => entry.owner === 'shop')).toEqual([]);
 	});
 });

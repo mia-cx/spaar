@@ -29,7 +29,8 @@
 		['Amount', fields.amount],
 		['Every', fields.frequency],
 		['Date', fields.date],
-		['Category', fields.category]
+		['Category', fields.category],
+		['Account', fields.account]
 	] as const;
 </script>
 
