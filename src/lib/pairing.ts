@@ -10,7 +10,7 @@ export const householdKey = persistentAtom<string>('budget:household-key', '');
 const KEY_BYTES = 32;
 
 const base64url = (bytes: ArrayBuffer | Uint8Array) =>
-	btoa(String.fromCharCode(...new Uint8Array(bytes)))
+	btoa(Array.from(new Uint8Array(bytes), (byte) => String.fromCharCode(byte)).join(''))
 		.replaceAll('+', '-')
 		.replaceAll('/', '_')
 		.replace(/=+$/, '');
@@ -59,3 +59,39 @@ export async function verify(key: string, nonce: string, fingerprints: readonly 
 
 /** A random challenge for a peer to answer. */
 export const newNonce = () => base64url(crypto.getRandomValues(new Uint8Array(16)));
+
+const RELAY_INFO = encoder.encode('spaar relay');
+const IV_BYTES = 12;
+
+/** The key that encrypts messages relayed through the signaling server, derived from the household key. */
+export async function relayKey(key: string) {
+	const material = await crypto.subtle.importKey('raw', fromBase64url(key), 'HKDF', false, ['deriveKey']);
+	return crypto.subtle.deriveKey(
+		{ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: RELAY_INFO },
+		material,
+		{ name: 'AES-GCM', length: 256 },
+		false,
+		['encrypt', 'decrypt']
+	);
+}
+
+/** A route as both ends name it, bound into every relayed message so the server can't redirect one or fake its sender. */
+export const route = (from: string, to: string) => encoder.encode(`${from}>${to}`);
+
+/** Encrypts `message` for the relay: base64url of a fresh IV followed by the AES-GCM ciphertext. */
+export async function seal(relay: CryptoKey, message: unknown, along: BufferSource) {
+	const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+	const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: along }, relay, encoder.encode(JSON.stringify(message)));
+	return base64url(new Uint8Array([...iv, ...new Uint8Array(sealed)]));
+}
+
+/** Decrypts a relayed message, or returns undefined when it wasn't sealed with this household's key for this route. */
+export async function unseal(relay: CryptoKey, box: string, along: BufferSource): Promise<unknown> {
+	try {
+		const bytes = fromBase64url(box);
+		const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, IV_BYTES), additionalData: along }, relay, bytes.slice(IV_BYTES));
+		return JSON.parse(new TextDecoder().decode(plain));
+	} catch {
+		return undefined; // Forged, altered, misrouted or from another household.
+	}
+}

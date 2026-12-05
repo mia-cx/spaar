@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHouseholdKey, newHouseholdKey, newNonce, prove, roomOf, verify } from './pairing';
+import { isHouseholdKey, newHouseholdKey, newNonce, prove, relayKey, roomOf, route, seal, unseal, verify } from './pairing';
 
 const connection = ['sha-256 AA:BB', 'sha-256 CC:DD'];
 
@@ -36,5 +36,34 @@ describe('pairing', () => {
 		expect(await roomOf(newHouseholdKey())).not.toBe(room);
 		expect(room).toMatch(/^[0-9a-f]{64}$/);
 		expect(room).not.toContain(key);
+	});
+
+	// Proves: a message relayed through the signaling server opens only for a device with the
+	// household key, on the route it was sealed for: the server can't read it, redirect it to
+	// another device, pretend it came from someone else, or alter it.
+	it.each([
+		{ why: 'the household, on its route', key: 'same', opened: route('a', 'b'), readable: true },
+		{ why: 'another household', key: 'new', opened: route('a', 'b'), readable: false },
+		{ why: 'redirected to another device', key: 'same', opened: route('a', 'c'), readable: false },
+		{ why: 'claiming another sender', key: 'same', opened: route('c', 'b'), readable: false }
+	])('relayed message read by $why', async ({ key, opened, readable }) => {
+		const household = newHouseholdKey();
+		const box = await seal(await relayKey(household), { type: 'data', body: 'rent' }, route('a', 'b'));
+
+		const read = await unseal(await relayKey(key === 'same' ? household : newHouseholdKey()), box, opened);
+
+		expect(read).toEqual(readable ? { type: 'data', body: 'rent' } : undefined);
+		expect(box).not.toContain('rent');
+	});
+
+	// Proves: a whole budget fits through the relay, and a box altered on the way is refused.
+	it('relays a large message intact and refuses an altered one', async () => {
+		const relay = await relayKey(newHouseholdKey());
+		const budget = { type: 'data', body: 'x'.repeat(300_000) };
+		const box = await seal(relay, budget, route('a', 'b'));
+		const altered = box.slice(0, 40) + (box[40] === 'A' ? 'B' : 'A') + box.slice(41);
+
+		expect(await unseal(relay, box, route('a', 'b'))).toEqual(budget);
+		expect(await unseal(relay, altered, route('a', 'b'))).toBeUndefined();
 	});
 });

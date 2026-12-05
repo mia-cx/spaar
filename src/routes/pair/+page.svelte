@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { householdKey, isHouseholdKey } from '#lib/pairing.js';
 	import { peers } from '#lib/peer.js';
 
@@ -13,7 +13,7 @@
 	if (valid) householdKey.set(key);
 	// Off the address bar, so the key isn't left in history or shown over someone's shoulder.
 	$effect(() => {
-		void replaceState(location.pathname, {});
+		void goto(location.pathname, { replace: true, shallow: true });
 	});
 </script>
 
