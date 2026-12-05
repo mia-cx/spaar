@@ -8,3 +8,4 @@ The README and CONTRIBUTING.md carry the 0rwx AI:W disclosure.
 - Charts are hand-written SVG in `src/lib/charts/`, following the dataviz rules: thin marks, one axis, colours from `--color-series-*` tokens.
 - Import from `src/lib` with `#lib/<file>.js`.
 - Work is tracked as GitHub issues on mia-cx/household-budget; the peer-to-peer sync plan is PRD #1 with its slices as sub-issues.
+- Every pull request that changes the app adds a changeset (`pnpm changeset`). Pushes to main deploy to staging and update the release pull request; merging that deploys production (`.github/workflows/release.yml`, adapted from Maal).
