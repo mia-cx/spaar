@@ -16,7 +16,8 @@
 		setPartner,
 		switchMember
 	} from './household';
-	import PinForm, { type PinTask } from './PinForm.svelte';
+	import { backupFileName, backupOf, download, isEncrypted, readBackup, restore } from './backup';
+	import PinForm, { importedMessage, type PinTask } from './PinForm.svelte';
 	import { currencies } from './rates';
 
 	let menu = $state<HTMLElement>();
@@ -39,6 +40,33 @@
 		if (member.pin) return ask({ kind: 'open', memberId: member.id });
 		switchMember(member.id);
 		menu?.hidePopover();
+	}
+
+	let fileInput = $state<HTMLInputElement>();
+	/** Feedback after an import; clears itself. */
+	let notice = $state<string>();
+	$effect(() => {
+		if (!notice) return;
+		const timer = setTimeout(() => (notice = undefined), 6000);
+		return () => clearTimeout(timer);
+	});
+
+	function exportPlain() {
+		if (!current) return;
+		download(backupFileName(current.name), backupOf(current.id, current.name, $defaultCurrency));
+		menu?.hidePopover();
+	}
+
+	/** Reads a chosen backup: plain files import at once, encrypted ones ask for their PIN. */
+	async function importFile(event: Event & { currentTarget: HTMLInputElement }) {
+		const file = event.currentTarget.files?.[0];
+		event.currentTarget.value = '';
+		if (!file) return;
+		const backup = readBackup(await file.text());
+		menu?.hidePopover();
+		if (typeof backup === 'string') notice = backup;
+		else if (isEncrypted(backup)) ask({ kind: 'import', file: backup });
+		else notice = importedMessage(restore(backup, $me));
 	}
 
 	async function add() {
@@ -162,6 +190,15 @@
 				{/each}
 			</select>
 		</label>
+
+		<div class="mt-2 flex flex-col border-t border-line px-1 pt-2">
+			<button type="button" class="{quiet} text-left" onclick={exportPlain}>Export my data</button>
+			{#if current?.pin}
+				<button type="button" class="{quiet} text-left" onclick={() => ask({ kind: 'export' })}>Export encrypted with my PIN</button>
+			{/if}
+			<button type="button" class="{quiet} text-left" onclick={() => fileInput?.click()}>Import from a file</button>
+			<input bind:this={fileInput} type="file" accept="application/json,.json" class="hidden" onchange={importFile} />
+		</div>
 	{/if}
 
 	<div class="mt-2 flex flex-wrap gap-2 border-t border-line px-2 pt-3 pb-1">
@@ -185,7 +222,20 @@
 >
 	{#if task}
 		{#key task}
-			<PinForm {task} ondone={() => dialog?.close()} oncancel={() => dialog?.close()} />
+			<PinForm
+				{task}
+				ondone={(message) => {
+					dialog?.close();
+					if (message) notice = message;
+				}}
+				oncancel={() => dialog?.close()}
+			/>
 		{/key}
 	{/if}
 </dialog>
+
+{#if notice}
+	<p role="status" class="fixed inset-x-4 bottom-4 mx-auto max-w-md rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-xl">
+		{notice}
+	</p>
+{/if}

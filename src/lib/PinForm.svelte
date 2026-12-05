@@ -1,16 +1,27 @@
 <!--
-	Every PIN ceremony: open a member, set or change your PIN, or remove it.
-	Calls `ondone` after it succeeds; shows what to fix otherwise.
+	Every PIN ceremony: open a member, set, change or remove your PIN, and export or import a
+	PIN-encrypted backup. Calls `ondone` (with a message to show, if any) after it succeeds;
+	shows what to fix otherwise.
 -->
 <script lang="ts" module>
-	export type PinTask = { kind: 'open'; memberId: string } | { kind: 'set' } | { kind: 'remove' };
+	import type { EncryptedBackup } from './backup';
+
+	export type PinTask =
+		| { kind: 'open'; memberId: string }
+		| { kind: 'set' }
+		| { kind: 'remove' }
+		| { kind: 'export' }
+		| { kind: 'import'; file: EncryptedBackup };
+
+	export const importedMessage = (count: number) => `Imported ${count === 1 ? '1 entry' : `${count} entries`}.`;
 </script>
 
 <script lang="ts">
-	import { me, members, setPin, switchMember } from './household';
-	import { PIN_PATTERN } from './pin';
+	import { backupFileName, backupOf, decrypt, download, encrypt, restore } from './backup';
+	import { defaultCurrency, me, members, setPin, switchMember } from './household';
+	import { checkPin, PIN_PATTERN } from './pin';
 
-	let { task, ondone, oncancel }: { task: PinTask; ondone: () => void; oncancel?: () => void } = $props();
+	let { task, ondone, oncancel }: { task: PinTask; ondone: (message?: string) => void; oncancel?: () => void } = $props();
 
 	let current = $state('');
 	let next = $state('');
@@ -20,20 +31,39 @@
 
 	const self = $derived($members.find((member) => member.id === $me));
 	const target = $derived(task.kind === 'open' ? $members.find((member) => member.id === task.memberId) : self);
-	const needsCurrent = $derived(task.kind !== 'open' && Boolean(self?.pin));
+	/** Set, change and remove confirm an existing PIN first; the rest always ask for one. */
+	const asksPin = $derived(task.kind === 'set' || task.kind === 'remove' ? Boolean(self?.pin) : true);
 
-	const title = $derived(
-		task.kind === 'open'
-			? `Open ${target?.name || 'this person'}`
-			: task.kind === 'remove'
-				? 'Remove your PIN'
-				: self?.pin
-					? 'Change your PIN'
-					: 'Set a PIN'
+	const COPY = $derived(
+		{
+			open: { title: `Open ${target?.name || 'this person'}`, field: 'PIN', action: `Open ${target?.name || 'person'}` },
+			set: { title: self?.pin ? 'Change your PIN' : 'Set a PIN', field: 'Current PIN', action: 'Save PIN' },
+			remove: { title: 'Remove your PIN', field: 'Current PIN', action: 'Remove PIN' },
+			export: { title: 'Export encrypted', field: 'Your PIN', action: 'Export' },
+			import: { title: 'Import encrypted backup', field: 'PIN used for this file', action: 'Import' }
+		}[task.kind]
 	);
-	const action = $derived(
-		task.kind === 'open' ? `Open ${target?.name || 'person'}` : task.kind === 'remove' ? 'Remove PIN' : 'Save PIN'
-	);
+
+	/** Runs the task with the entered PIN: an error message, or a message (possibly empty) for `ondone`. */
+	async function run(): Promise<{ error: string } | { done: string | undefined }> {
+		switch (task.kind) {
+			case 'open':
+				return (await switchMember(task.memberId, current)) ? { done: undefined } : { error: 'Wrong PIN. Try again.' };
+			case 'set':
+			case 'remove':
+				return (await setPin(task.kind === 'set' ? next : undefined, current)) ? { done: undefined } : { error: 'Wrong PIN. Try again.' };
+			case 'export': {
+				if (!self?.pin || !(await checkPin(self.pin, current))) return { error: 'Wrong PIN. Try again.' };
+				download(backupFileName(self.name, true), await encrypt(backupOf(self.id, self.name, defaultCurrency.get()), current));
+				return { done: undefined };
+			}
+			case 'import': {
+				const backup = await decrypt(task.file, current);
+				if (!backup) return { error: 'Wrong PIN for this file. Try again.' };
+				return { done: importedMessage(restore(backup, $me)) };
+			}
+		}
+	}
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
@@ -41,17 +71,14 @@
 		if (task.kind === 'set' && !PIN_PATTERN.test(next)) return void (error = 'Use 4 to 8 digits.');
 		if (task.kind === 'set' && next !== repeat) return void (error = 'The PINs don’t match.');
 		busy = true;
-		const ok =
-			task.kind === 'open'
-				? await switchMember(task.memberId, current)
-				: await setPin(task.kind === 'set' ? next : undefined, current);
+		const result = await run();
 		busy = false;
-		if (!ok) {
-			error = 'Wrong PIN. Try again.';
+		if ('error' in result) {
+			error = result.error;
 			current = '';
 			return;
 		}
-		ondone();
+		ondone(result.done);
 	}
 
 	const input =
@@ -76,12 +103,12 @@
 {/snippet}
 
 <form class="flex flex-col gap-4" onsubmit={submit}>
-	<h2 class="font-semibold">{title}</h2>
-	{#if task.kind === 'open' || needsCurrent}
-		{@render pinField(task.kind === 'open' ? 'PIN' : 'Current PIN', () => current, (v) => (current = v), true)}
+	<h2 class="font-semibold">{COPY.title}</h2>
+	{#if asksPin}
+		{@render pinField(COPY.field, () => current, (v) => (current = v), true)}
 	{/if}
 	{#if task.kind === 'set'}
-		{@render pinField('New PIN', () => next, (v) => (next = v), !needsCurrent)}
+		{@render pinField('New PIN', () => next, (v) => (next = v), !asksPin)}
 		{@render pinField('Repeat new PIN', () => repeat, (v) => (repeat = v))}
 	{/if}
 	<p class="min-h-5 text-sm text-spend" role="alert">{error}</p>
@@ -99,7 +126,7 @@
 			disabled={busy}
 			class="rounded-md bg-ink px-4 py-2 text-sm font-medium text-page hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:opacity-60"
 		>
-			{action}
+			{COPY.action}
 		</button>
 	</div>
 </form>
