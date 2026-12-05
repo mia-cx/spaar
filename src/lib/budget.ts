@@ -180,14 +180,34 @@ export function setEntries(list: Entry[]) {
 	else currentEntries.set(list);
 }
 
-/** Makes the projection today's budget and starts the next one from it. */
-export function adoptProjection() {
-	currentEntries.set(project(currentEntries.get(), projection.get()));
-	projection.set(NO_PROJECTION);
+/** The part of `changes` that concerns `owner`'s entries, and the rest. */
+function splitProjection(current: readonly Entry[], { changed, removed }: Projection, owner: string) {
+	const ownerOf = new Map(current.map((entry) => [entry.id, entry.owner]));
+	const theirs = (id: string) => (changed[id]?.owner ?? ownerOf.get(id)) === owner;
+	const pick = (keep: boolean): Projection => ({
+		changed: Object.fromEntries(Object.entries(changed).filter(([id]) => theirs(id) === keep)),
+		removed: removed.filter((id) => theirs(id) === keep)
+	});
+	return { theirs: pick(true), others: pick(false) };
 }
 
-/** Throws the projection away: the projected budget is today's again. */
-export const discardProjection = () => projection.set(NO_PROJECTION);
+/** How many of the projection's changes concern `owner`'s entries. */
+export const projectedChanges = ({ changed, removed }: Projection, current: readonly Entry[], owner: string) => {
+	const { theirs } = splitProjection(current, { changed, removed }, owner);
+	return Object.keys(theirs.changed).length + theirs.removed.length;
+};
+
+/** Makes `owner`'s projected changes part of today's budget; everyone else's stay projected. */
+export function adoptProjection(owner: string) {
+	const { theirs, others } = splitProjection(currentEntries.get(), projection.get(), owner);
+	currentEntries.set(project(currentEntries.get(), theirs));
+	projection.set(others);
+}
+
+/** Throws away `owner`'s projected changes: their projected budget is today's again. */
+export function discardProjection(owner: string) {
+	projection.set(splitProjection(currentEntries.get(), projection.get(), owner).others);
+}
 
 export const addEntries = (added: Entry[]) => setEntries([...entries.get(), ...added]);
 

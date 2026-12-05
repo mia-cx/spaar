@@ -1,20 +1,33 @@
 <!--
-	Switches between today's budget and the projected one. While projected, it counts the
-	projection's changes and offers to make them current or to discard them.
+	Switches between today's budget and the projected one. While projected, it counts the selected
+	person's projected changes and offers to make them current or to discard them; other people's
+	projections stay as they are.
 -->
 <script lang="ts">
-	import { adoptProjection, discardProjection, type Environment, environment, projection } from './budget';
+	import {
+		adoptProjection,
+		currentEntries,
+		discardProjection,
+		type Environment,
+		environment,
+		projectedChanges,
+		projection
+	} from './budget';
+	import { me, memberNames } from './household';
 
 	const OPTIONS: Record<Environment, string> = { current: 'Current', projected: 'Projected' };
-	const changes = $derived(Object.keys($projection.changed).length + $projection.removed.length);
+	const changes = $derived(projectedChanges($projection, $currentEntries, $me));
+	const name = $derived($memberNames.get($me) || 'this person');
+	const counted = (verb: string) => `${changes} ${changes === 1 ? 'change' : 'changes'} ${verb}`;
 
 	function adopt() {
-		if (confirm(`Make the projection your current budget? Its ${changes} ${changes === 1 ? 'change replaces' : 'changes replace'} today's entries.`))
-			adoptProjection();
+		if (confirm(`Make ${name}'s projection current? ${counted('to')} ${name}'s entries replace today's. Other people's projections stay.`))
+			adoptProjection($me);
 	}
 
 	function discard() {
-		if (confirm(`Discard the projection? Its ${changes} ${changes === 1 ? 'change is' : 'changes are'} lost.`)) discardProjection();
+		if (confirm(`Discard ${name}'s projection? ${counted('to')} ${name}'s entries are lost. Other people's projections stay.`))
+			discardProjection($me);
 	}
 
 	const quiet =
@@ -39,7 +52,7 @@
 		{/each}
 	</div>
 	{#if $environment === 'projected'}
-		<span class="px-1 text-muted">{changes === 0 ? 'Same as current' : `${changes} ${changes === 1 ? 'change' : 'changes'}`}</span>
+		<span class="px-1 text-muted">{changes === 0 ? `${name}: same as current` : `${name}: ${changes} ${changes === 1 ? 'change' : 'changes'}`}</span>
 		{#if changes}
 			<button type="button" class={quiet} onclick={adopt}>Make current</button>
 			<button type="button" class={quiet} onclick={discard}>Discard</button>
