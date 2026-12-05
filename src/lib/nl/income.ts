@@ -55,7 +55,10 @@ export function withNet(list: readonly Entry[], year: number): Entry[] {
 		.map(([owner, income]) =>
 			newEntry({
 				owner,
-				visibility: 'category',
+				// As visible as the income it is for: shared only when all of it is shared.
+				visibility: list.some((entry) => entry.owner === owner && entry.tax === 'self' && entry.visibility !== 'shared')
+					? 'category'
+					: 'shared',
 				party: 'Belastingdienst',
 				purpose: 'Tax to set aside',
 				category: 'Taxes',
