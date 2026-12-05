@@ -8,6 +8,7 @@
 		describeFrequency,
 		displayCurrency,
 		type EntryFields,
+		formatMoney,
 		formatSigned,
 		isDerived,
 		isRent,
@@ -67,6 +68,16 @@
 	let held = $state.raw<EntryGroup[]>();
 	const groups = $derived(held ? hold(live, held) : live);
 	const grouped = $derived($entriesView.group !== 'none');
+	/** Money in and out per month across every row, calculated ones included. */
+	const monthTotal = $derived(
+		live.flatMap((group) => group.entries).reduce(
+			(sum, entry) => {
+				const amount = perMonthOf(entry);
+				return amount > 0 ? { ...sum, in: sum.in + amount } : { ...sum, out: sum.out - amount };
+			},
+			{ in: 0, out: 0 }
+		)
+	);
 	const groupId = (group: EntryGroup) => `${$entriesView.group}:${group.key}`;
 
 	function release(event: FocusEvent) {
@@ -582,6 +593,28 @@
 						<td colspan={visible.length + 2} class="px-3 py-10 text-center text-muted">No entries yet.</td>
 					</tr>
 				</tbody>
+			{:else}
+				<tfoot>
+					<tr class="border-t border-line bg-field/50 font-medium">
+						<td></td>
+						{#each visible as column (column.key)}
+							<td class="px-1 py-2">
+								{#if column.key === 'perMonth'}
+									<span class="block truncate px-2 text-right {tone(monthTotal.in - monthTotal.out)}">{formatSigned(monthTotal.in - monthTotal.out)}</span>
+								{:else if column.key === labelKey}
+									<span class="flex flex-wrap items-baseline gap-x-3 px-2">
+										Total per month
+										<span class="text-xs font-normal text-muted">
+											<span class="text-income">{formatMoney(monthTotal.in)}</span> in ·
+											<span class="text-spend">{formatMoney(monthTotal.out)}</span> out
+										</span>
+									</span>
+								{/if}
+							</td>
+						{/each}
+						<td></td>
+					</tr>
+				</tfoot>
 			{/if}
 		</table>
 	</div>
