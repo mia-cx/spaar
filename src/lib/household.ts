@@ -161,8 +161,16 @@ const euroEntries = computed([entries, euroFactors], (list, factors) =>
 	list.flatMap((entry) => {
 		const factor = factors.get(entry.id);
 		if (factor === undefined) return [];
-		const deductions = entry.deductions?.map((deduction) => ({ ...deduction, amount: deduction.amount * factor }));
-		return [{ ...entry, amount: entry.amount * factor, ...(deductions && { deductions }) }];
+		const scale = (lines: Entry['deductions']) => lines?.map((line) => ({ ...line, amount: line.amount * factor }));
+		return [
+			{
+				...entry,
+				amount: entry.amount * factor,
+				deductions: scale(entry.deductions),
+				parts: scale(entry.parts),
+				withheld: entry.withheld === undefined ? undefined : entry.withheld * factor
+			}
+		];
 	})
 );
 
@@ -197,6 +205,7 @@ export const breakdownById = computed([euroEntries, euroFactors, displayFactor],
 		inOwn.set(id, {
 			deductions: split.deductions / toEuro,
 			tax: split.tax / toEuro,
+			estimatedTax: split.estimatedTax / toEuro,
 			net: split.net / toEuro,
 			toDisplay: toEuro * display
 		});

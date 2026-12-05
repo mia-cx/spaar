@@ -3,6 +3,7 @@ import {
 	addEntries,
 	describeFrequency,
 	displayCurrency,
+	isDerived,
 	type Entry,
 	type EntryFields,
 	entries,
@@ -55,6 +56,22 @@ const ENTRY_FIELDS = {
 		description:
 			'What other members see: "shared" everything (default); private as a total in its "category", a "personal" total, or a "household" total.'
 	},
+	withheld: {
+		type: 'number',
+		description: 'Gross income with tax withheld: the tax per payment as the payslip shows it. Omit to let the app calculate it.'
+	},
+	parts: {
+		type: 'array',
+		description: 'Expenses: parts of the total per payment, like service costs billed with the rent. For rent, only the rest counts as bare rent for huurtoeslag.',
+		items: {
+			type: 'object',
+			properties: {
+				label: { type: 'string', description: 'Bill line, e.g. "Service costs".' },
+				amount: { type: 'number', description: 'Positive amount of the total per payment.' }
+			},
+			required: ['label', 'amount']
+		}
+	},
 	deductions: {
 		type: 'array',
 		description: 'Wage, benefit or Wajong with tax withheld: amounts per payment taken off before tax, as on the payslip.',
@@ -85,6 +102,8 @@ interface FieldInput {
 	visibility?: string;
 	tax?: string;
 	deductions?: { label: string; amount: number }[];
+	parts?: { label: string; amount: number }[];
+	withheld?: number;
 	currency?: string;
 }
 
@@ -92,7 +111,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const round = (amount: number) => Math.round(amount * 100) / 100;
 
 /** Turns agent input into entry fields, or a message saying what to fix. */
-function readFields({ frequency, amount, date, visibility, tax, deductions, currency, ...text }: FieldInput): EntryFields | string {
+function readFields({ frequency, amount, date, visibility, tax, deductions, parts, currency, ...text }: FieldInput): EntryFields | string {
 	const fields: EntryFields = { ...text };
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
@@ -103,6 +122,11 @@ function readFields({ frequency, amount, date, visibility, tax, deductions, curr
 		const code = currency.trim().toUpperCase();
 		if (!(code in currencies.get())) return `currency "${currency}" has no exchange rate; use one of ${Object.keys(currencies.get()).join(', ')}.`;
 		fields.currency = code;
+	}
+	if (fields.withheld !== undefined && !(fields.withheld >= 0)) return 'withheld must be zero or more.';
+	if (parts !== undefined) {
+		if (parts.some((part) => !(part.amount >= 0))) return 'each part amount must be zero or more.';
+		fields.parts = parts.map(({ label, amount }) => ({ id: crypto.randomUUID(), label, amount: round(amount) }));
 	}
 	if (deductions !== undefined) {
 		if (deductions.some((deduction) => !(deduction.amount >= 0))) return 'each deduction amount must be zero or more.';
@@ -210,16 +234,32 @@ export function exposeBudgetTools(): () => void {
 		exposeBudgetTool({
 			name: 'list-budget-entries',
 			description:
-				'Lists the budget entries the current member can see, with ids, plus other members\' private entries as totals only. Amounts are per payment; negative is money out.',
+				'Lists the budget entries the current member can see, with ids, as stored: amounts per payment in their own currency, gross for gross income (with its net beside it). Also lists calculated entries (tax to set aside, toeslagen) and other members\' private entries as totals only.',
 			inputSchema: { type: 'object', properties: {} },
 			annotations: { readOnlyHint: true, untrustedContentHint: true },
 			execute(_input) {
 				const list = visible();
+				const stored = new Map(entries.get().map((entry) => [entry.id, entry]));
+				const currency = displayCurrency.get();
 				return {
 					currentMember: nameOf(me.get()),
-					entries: list
-						.filter((entry) => !isAggregate(entry))
-						.map(({ every, unit, owner, ...entry }) => ({ ...entry, owner: nameOf(owner), frequency: describeFrequency({ every, unit }) })),
+					entries: list.flatMap((counted) => {
+						const entry = stored.get(counted.id);
+						if (!entry) return [];
+						const { every, unit, owner, ...fields } = entry;
+						const gross = entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong';
+						return [
+							{
+								...fields,
+								owner: nameOf(owner),
+								frequency: describeFrequency({ every, unit }),
+								...(gross && { netPerPayment: { amount: round(counted.amount), currency } })
+							}
+						];
+					}),
+					calculated: list
+						.filter((entry) => isDerived(entry) && !isAggregate(entry))
+						.map((entry) => ({ owner: nameOf(entry.owner), purpose: entry.purpose, perMonth: round(spread(entry)), currency })),
 					privateTotals: list
 						.filter(isAggregate)
 						.map((entry) => ({ owner: nameOf(entry.owner), shownAs: entry.category, perMonth: round(spread(entry)) })),

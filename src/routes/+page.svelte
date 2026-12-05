@@ -2,21 +2,25 @@
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
-		addDeduction,
 		addEntries,
-		type Deduction,
+		addLine,
 		type Entry,
 		formatSigned,
+		isRent,
+		type Line,
+		type LineField,
+		lineTotal,
 		newEntry,
-		removeDeduction,
 		removeEntries,
+		removeLine,
 		spread,
-		updateDeduction
+		updateEntry,
+		updateLine
 	} from '#lib/budget.js';
 	import ColumnMenu from '#lib/ColumnMenu.svelte';
 	import ColumnResizer from '#lib/ColumnResizer.svelte';
 	import * as fields from '#lib/EntryFields.svelte';
-	import { breakdownById, me, myEntries, netById } from '#lib/household.js';
+	import { breakdownById, defaultCurrency, me, myEntries, netById } from '#lib/household.js';
 	import { isWithheld } from '#lib/nl/income.js';
 	import { addRelated, lastRelated, undoRelated } from '#lib/related.js';
 	import { arrange, columnLayout, columnWidths, moveColumn, setColumnWidth } from '#lib/view.js';
@@ -39,15 +43,18 @@
 	/** Gross income whose tax is withheld: the per-month column shows its net. */
 	const withheld = (entry: Entry) => entry.amount > 0 && isWithheld(entry);
 
-	/** Gross income rows whose breakdown (deductions, tax, net) is open. */
+	/** Rows whose breakdown is open: deductions, tax and net for gross income; parts for expenses. */
 	const expanded = new SvelteSet<string>();
 	const toggle = (id: string) => (expanded.has(id) ? expanded.delete(id) : expanded.add(id));
 
-	async function newDeduction(entry: Entry) {
-		const id = addDeduction(entry.id);
+	async function newLine(entry: Entry, field: LineField) {
+		const id = addLine(entry.id, field);
 		await tick();
-		document.querySelector<HTMLInputElement>(`[data-deduction="${id}"] input`)?.focus();
+		document.querySelector<HTMLInputElement>(`[data-line="${id}"] input`)?.focus();
 	}
+
+	/** What is left of an expense after its parts: for rent, the bare rent. */
+	const restOf = (entry: Entry) => -(Math.abs(entry.amount) - lineTotal(entry.parts));
 
 	const tone = (amount: number) => (amount > 0 ? 'text-income' : amount < 0 ? 'text-spend' : 'text-muted');
 
@@ -106,33 +113,42 @@
 {/snippet}
 
 <!--
-	One line of a gross income's breakdown, per payment: an editable deduction, or the
-	calculated tax or net. Its name sits in the stretching column, its amount under Amount.
+	One line of an entry's breakdown, per payment: an editable deduction or part (`own`), or a
+	calculated line such as tax, net pay or bare rent. Its name sits in the stretching column, its
+	amount under Amount, with the sign on the left like the entry's own amount.
 -->
-{#snippet line(entry: Entry, amount: number, label: string, deduction?: Deduction)}
-	{@const isTotal = !deduction && amount > 0}
-	<tr class="border-b border-line bg-field/40 text-muted" data-deduction={deduction?.id}>
+{#snippet line(
+	entry: Entry,
+	amount: number,
+	label: string,
+	own?: { line: Line; field: LineField },
+	edit?: { value: number | undefined; hint: number; set: (value: number | undefined) => void }
+)}
+	{@const isTotal = !own && amount > 0}
+	{@const toDisplay = $breakdownById.get(entry.id)?.toDisplay ?? ($netById.get(entry.id)?.amount ?? entry.amount) / (entry.amount || 1)}
+	<tr class="border-b border-line bg-field/40 text-muted" data-line={own?.line.id}>
 		<td></td>
 		{#each visible as column (column.key)}
 			<td class="px-1 py-0.5">
 				{#if column.key === labelKey}
-					{#if deduction}
+					{#if own}
 						<input
-							aria-label="Name of deduction from {entry.purpose || 'this income'}"
-							placeholder="Pension"
+							aria-label="Name of {own.field === 'parts' ? 'part of' : 'deduction from'} {entry.purpose || 'this entry'}"
+							placeholder={own.field === 'parts' ? 'Service costs' : 'Pension'}
 							class="{field} pl-7 text-ink"
-							value={deduction.label}
-							oninput={(e) => updateDeduction(entry.id, deduction.id, { label: e.currentTarget.value })}
+							value={own.line.label}
+							oninput={(e) => updateLine(entry.id, own.field, own.line.id, { label: e.currentTarget.value })}
 						/>
 					{:else}
 						<span class="block truncate px-2 py-1.5 pl-7 {isTotal ? 'font-medium text-ink' : ''}">{label}</span>
 					{/if}
 				{:else if column.key === 'amount'}
-					<span class="flex items-center justify-end gap-0.5 font-mono {amount > 0 ? 'text-income' : 'text-spend'}">
-						<span class="grid size-7 place-items-center" aria-hidden="true">{amount > 0 ? '+' : '−'}</span>
-						{#if deduction}
+					<span class="flex items-center gap-0.5 font-mono {amount > 0 ? 'text-income' : 'text-spend'}">
+						<span class="grid size-7 shrink-0 place-items-center" aria-hidden="true">{amount > 0 ? '+' : '−'}</span>
+						<span class="ml-auto"></span>
+						{#if own}
 							<input
-								aria-label="Amount of {deduction.label || 'deduction'} per payment"
+								aria-label="Amount of {own.line.label || 'this line'} per payment"
 								type="number"
 								{@attach wheelDigits}
 								min="0"
@@ -140,8 +156,22 @@
 								inputmode="decimal"
 								placeholder="0.00"
 								class="{field.replace('w-full', '')} min-w-[6ch] text-right font-mono [field-sizing:content]"
-								value={deduction.amount ? deduction.amount.toFixed(2) : ''}
-								onchange={(e) => updateDeduction(entry.id, deduction.id, { amount: Math.abs(e.currentTarget.valueAsNumber || 0) })}
+								value={own.line.amount ? own.line.amount.toFixed(2) : ''}
+								onchange={(e) => updateLine(entry.id, own.field, own.line.id, { amount: Math.abs(e.currentTarget.valueAsNumber || 0) })}
+							/>
+						{:else if edit}
+							<input
+								aria-label="{label} per payment, from your payslip"
+								title="Type the amount from your payslip, or leave empty for the calculated {edit.hint.toFixed(2)}"
+								type="number"
+								{@attach wheelDigits}
+								min="0"
+								step="0.01"
+								inputmode="decimal"
+								placeholder={edit.hint.toFixed(2)}
+								class="{field.replace('w-full', '')} min-w-[6ch] text-right font-mono [field-sizing:content]"
+								value={edit.value === undefined ? '' : edit.value.toFixed(2)}
+								onchange={(e) => edit.set(e.currentTarget.value === '' ? undefined : Math.abs(e.currentTarget.valueAsNumber))}
 							/>
 						{:else}
 							<!-- Read-only number field, so it is formatted exactly like the editable amounts. -->
@@ -154,21 +184,22 @@
 								value={Math.abs(amount).toFixed(2)}
 							/>
 						{/if}
+						<span class="px-1 text-xs text-muted" aria-hidden="true">{entry.currency ?? $defaultCurrency}</span>
 					</span>
 				{:else if column.key === 'perMonth'}
 					<span class="block truncate px-2 text-right {amount > 0 ? 'text-income' : 'text-spend'} {isTotal ? 'font-medium' : ''}">
-						{formatSigned(spread({ ...entry, amount: amount * ($breakdownById.get(entry.id)?.toDisplay ?? 1) }))}
+						{formatSigned(spread({ ...entry, amount: amount * toDisplay }))}
 					</span>
 				{/if}
 			</td>
 		{/each}
 		<td class="px-1 py-0.5">
-			{#if deduction}
+			{#if own}
 				<button
 					type="button"
-					aria-label="Delete deduction {deduction.label}"
+					aria-label="Delete {own.line.label || 'this line'}"
 					class="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-					onclick={() => removeDeduction(entry.id, deduction.id)}
+					onclick={() => removeLine(entry.id, own.field, own.line.id)}
 				>
 					<svg viewBox="0 0 16 16" class="size-4" aria-hidden="true">
 						<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
@@ -176,6 +207,27 @@
 				</button>
 			{/if}
 		</td>
+	</tr>
+{/snippet}
+
+<!-- The row that adds a deduction or part to an open breakdown, its button in the stretching column. -->
+{#snippet addLineRow(entry: Entry, field: LineField, label: string)}
+	<tr class="border-b border-line bg-field/40">
+		<td></td>
+		{#each visible as column (column.key)}
+			<td class="px-1 py-1">
+				{#if column.key === labelKey}
+					<button
+						type="button"
+						class="ml-5 rounded-md px-2 py-1 text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+						onclick={() => newLine(entry, field)}
+					>
+						{label}
+					</button>
+				{/if}
+			</td>
+		{/each}
+		<td></td>
 	</tr>
 {/snippet}
 
@@ -227,7 +279,7 @@
 			<tbody>
 				{#each $myEntries as entry (entry.id)}
 					{@const split = $breakdownById.get(entry.id)}
-					{@const open = Boolean(split) && expanded.has(entry.id)}
+					{@const open = (Boolean(split) || entry.amount < 0) && expanded.has(entry.id)}
 					<tr
 						data-row={entry.id}
 						class="border-b border-line last:border-0"
@@ -235,7 +287,7 @@
 						onchange={() => addRelated(entry.id)}
 					>
 						<td class="pl-1">
-							{#if split}
+							{#if split || entry.amount < 0}
 								<button
 									type="button"
 									aria-expanded={open}
@@ -265,31 +317,29 @@
 							</button>
 						</td>
 					</tr>
-					{#if split && open}
+					{#if open && split}
 						{#if isWithheld(entry)}
-							{#each entry.deductions ?? [] as deduction (deduction.id)}
-								{@render line(entry, -deduction.amount, '', deduction)}
+							{#each entry.deductions ?? [] as own (own.id)}
+								{@render line(entry, -own.amount, '', { line: own, field: 'deductions' })}
 							{/each}
-							<tr class="border-b border-line bg-field/40">
-								<td></td>
-								{#each visible as column (column.key)}
-									<td class="px-1 py-1">
-										{#if column.key === labelKey}
-											<button
-												type="button"
-												class="ml-5 rounded-md px-2 py-1 text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-												onclick={() => newDeduction(entry)}
-											>
-												Add deduction before tax
-											</button>
-										{/if}
-									</td>
-								{/each}
-								<td></td>
-							</tr>
+							{@render addLineRow(entry, 'deductions', 'Add deduction before tax')}
 						{/if}
-						{@render line(entry, -split.tax, isWithheld(entry) ? 'Tax withheld' : 'Tax to set aside')}
+						{#if isWithheld(entry)}
+							{@render line(entry, -split.tax, 'Tax withheld', undefined, {
+								value: entry.withheld,
+								hint: split.estimatedTax,
+								set: (withheld) => updateEntry(entry.id, { withheld })
+							})}
+						{:else}
+							{@render line(entry, -split.tax, 'Tax to set aside')}
+						{/if}
 						{@render line(entry, split.net, isWithheld(entry) ? 'Net pay' : 'Left after tax')}
+					{:else if open}
+						{#each entry.parts ?? [] as own (own.id)}
+							{@render line(entry, -own.amount, '', { line: own, field: 'parts' })}
+						{/each}
+						{@render addLineRow(entry, 'parts', 'Add part')}
+						{@render line(entry, restOf(entry), isRent(entry) ? 'Bare rent (kale huur)' : 'Rest')}
 					{/if}
 				{:else}
 					<tr>

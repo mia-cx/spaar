@@ -60,7 +60,6 @@ const RULES: Rule[] = [
 		when: /\b(rent|huur)\b/i,
 		direction: 'out',
 		companions: [
-			{ purpose: 'Service costs', category: 'Housing', amount: -50, frequency: MONTHLY, exists: /service/i },
 			energy,
 			water,
 			internet,

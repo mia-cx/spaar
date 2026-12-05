@@ -6,7 +6,7 @@
  * Assumes every member is an insured adult of 21 or older, and that the
  * household's savings stay under the vermogensgrens.
  */
-import { DERIVED, type Entry, newEntry, spread } from '../budget';
+import { DERIVED, type Entry, isRent, lineTotal, newEntry, spread } from '../budget';
 import type { Member } from '../household';
 import { incomeByMember } from './income';
 
@@ -117,9 +117,6 @@ export function huurtoeslag({
 	return Math.max(0, Math.floor(full + partial - reduction));
 }
 
-/** Rent itself, not the costs that come with it: only the kale huur counts. */
-const RENT = /\b(rent|huur)\b/i;
-const NOT_RENT = /service/i;
 
 const benefitEntry = (owner: string, purpose: string, monthly: number, year: number): Entry => ({
 	...newEntry({
@@ -157,8 +154,9 @@ export function benefitEntries(list: readonly Entry[], members: readonly Member[
 		if (amount) entries.push(benefitEntry(member.id, 'Zorgtoeslag', amount, year));
 	}
 
-	const rents = list.filter((entry) => entry.amount < 0 && RENT.test(`${entry.purpose} ${entry.category}`) && !NOT_RENT.test(entry.purpose));
-	const rent = rents.reduce((sum, entry) => sum - spread(entry), 0);
+	// Only the bare rent (kale huur) counts: a rent entry's parts, like service costs, do not.
+	const rents = list.filter(isRent);
+	const rent = rents.reduce((sum, entry) => sum + spread({ ...entry, amount: Math.abs(entry.amount) - lineTotal(entry.parts) }), 0);
 	if (rent > 0) {
 		const amount = huurtoeslag({
 			rent,

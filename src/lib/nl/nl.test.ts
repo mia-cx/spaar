@@ -79,3 +79,18 @@ describe('once-a-year pay', () => {
 		expect(yearlyTax).toBeCloseTo(incomeTax(38_880, 38_880, 2026), 2);
 	});
 });
+
+describe('payslip withholding', () => {
+	// Proves: tax withheld typed from a payslip sets the net pay exactly, instead of the yearly estimate.
+	it('uses the withheld amount from the payslip', () => {
+		const salary = newEntry({
+			owner: 'me',
+			tax: 'wage',
+			amount: 3_000,
+			deductions: [{ id: 'pension', label: 'Pension', amount: 80 }],
+			withheld: 250,
+			date: '2026-11-24'
+		});
+		expect(breakdowns([salary], 2026).get(salary.id)!.net).toBeCloseTo(2_670, 2);
+	});
+});

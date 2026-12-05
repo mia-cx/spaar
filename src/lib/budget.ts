@@ -33,12 +33,16 @@ export interface Entry {
 	/** Any day it is paid (YYYY-MM-DD); the schedule repeats from there in both directions. */
 	date: string;
 	category: string;
-	/** ISO currency of `amount` and `deductions`; unset means the household's default currency. */
+	/** ISO currency of `amount`, `deductions` and `parts`; unset means the household's default currency. */
 	currency?: string;
 	/** How income is taxed; unset means net. See TAX_KINDS. */
 	tax?: TaxKind;
 	/** Taken off a gross wage or benefit before tax, per payment, like a pension contribution or ANW-hiaat. Lowers taxable income and the net. */
-	deductions?: Deduction[];
+	deductions?: Line[];
+	/** Parts of an expense's total, per payment, like service costs billed with the rent. The rest of the total is the expense itself (for rent: the bare rent). */
+	parts?: Line[];
+	/** Tax withheld per payment as the payslip shows it, for gross income with tax withheld. Unset means the app calculates it. */
+	withheld?: number;
 	/** The amount is a typical figure the app filled in, until the owner changes or confirms it. */
 	estimate?: boolean;
 	/** Related entries were added for this one, so they are not added again. */
@@ -64,16 +68,19 @@ export const TAX_KINDS = {
 } as const;
 export type TaxKind = keyof typeof TAX_KINDS;
 
-/** One amount taken off gross income before tax, per payment. */
-export interface Deduction {
+/** A named amount inside an entry, per payment: a deduction before tax, or a part of an expense. */
+export interface Line {
 	id: string;
 	label: string;
 	/** Positive: how much is taken off. */
 	amount: number;
 }
 
-export const deductionTotal = (entry: Pick<Entry, 'deductions'>) =>
-	(entry.deductions ?? []).reduce((sum, deduction) => sum + deduction.amount, 0);
+export const lineTotal = (lines: readonly Line[] | undefined) => (lines ?? []).reduce((sum, line) => sum + line.amount, 0);
+export const deductionTotal = (entry: Pick<Entry, 'deductions'>) => lineTotal(entry.deductions);
+
+/** Rent itself, by purpose or category: its parts (service costs and the like) are not rent. */
+export const isRent = (entry: Entry) => entry.amount < 0 && /\b(rent|huur)\b/i.test(`${entry.purpose} ${entry.category}`) && !/service/i.test(entry.purpose);
 
 export type EntryFields = Partial<Omit<Entry, 'id'>>;
 export type Frequency = Pick<Entry, 'every' | 'unit'>;
@@ -223,20 +230,20 @@ export function parseFrequency(text: string): Frequency | undefined {
 export const describeFrequency = ({ every, unit }: Frequency) =>
 	every === 1 ? `every ${unit}` : `every ${every} ${unit}s`;
 
-/** Adds an empty deduction before tax to an entry and returns its id. */
-export function addDeduction(entryId: string): string {
+/** Which list of lines inside an entry: deductions before tax, or parts of an expense. */
+export type LineField = 'deductions' | 'parts';
+
+const linesOf = (entryId: string, field: LineField) => entries.get().find((candidate) => candidate.id === entryId)?.[field] ?? [];
+
+/** Adds an empty line to an entry's deductions or parts and returns its id. */
+export function addLine(entryId: string, field: LineField): string {
 	const id = crypto.randomUUID();
-	const entry = entries.get().find((candidate) => candidate.id === entryId);
-	updateEntry(entryId, { deductions: [...(entry?.deductions ?? []), { id, label: '', amount: 0 }] });
+	updateEntry(entryId, { [field]: [...linesOf(entryId, field), { id, label: '', amount: 0 }] });
 	return id;
 }
 
-export function updateDeduction(entryId: string, id: string, fields: Partial<Omit<Deduction, 'id'>>) {
-	const entry = entries.get().find((candidate) => candidate.id === entryId);
-	updateEntry(entryId, { deductions: entry?.deductions?.map((deduction) => (deduction.id === id ? { ...deduction, ...fields } : deduction)) });
-}
+export const updateLine = (entryId: string, field: LineField, id: string, fields: Partial<Omit<Line, 'id'>>) =>
+	updateEntry(entryId, { [field]: linesOf(entryId, field).map((line) => (line.id === id ? { ...line, ...fields } : line)) });
 
-export function removeDeduction(entryId: string, id: string) {
-	const entry = entries.get().find((candidate) => candidate.id === entryId);
-	updateEntry(entryId, { deductions: entry?.deductions?.filter((deduction) => deduction.id !== id) });
-}
+export const removeLine = (entryId: string, field: LineField, id: string) =>
+	updateEntry(entryId, { [field]: linesOf(entryId, field).filter((line) => line.id !== id) });

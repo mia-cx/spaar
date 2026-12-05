@@ -70,6 +70,8 @@ export interface Breakdown {
 	deductions: number;
 	/** Withheld tax, or for self-filed income the tax and Zvw to set aside. */
 	tax: number;
+	/** The tax the yearly rules give, whatever the payslip says. */
+	estimatedTax: number;
 	net: number;
 }
 
@@ -94,7 +96,9 @@ export function breakdowns(list: readonly Entry[], year: number): Map<string, Br
 			: isOnceAYear(entry)
 				? (income.withheldTax - regular.tax) / (wage + benefit + wajong - regular.taxable)
 				: regular.tax / regular.taxable;
-		result.set(entry.id, { deductions, tax: base * rate, net: base * (1 - rate) });
+		// A payslip's actual withholding beats the yearly estimate for what reaches the bank.
+		const tax = isWithheld(entry) && entry.withheld !== undefined ? entry.withheld : base * rate;
+		result.set(entry.id, { deductions, tax, estimatedTax: base * rate, net: base - tax });
 	}
 	return result;
 }
