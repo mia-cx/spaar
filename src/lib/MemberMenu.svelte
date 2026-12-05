@@ -1,7 +1,20 @@
 <!-- Switches who is using the app, manages their name and PIN, and adds household members. -->
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { addMember, lock, locked, me, members, myEntries, removeMember, renameMember, switchMember, type Member } from './household';
+	import {
+		addMember,
+		householdSettings,
+		lock,
+		locked,
+		me,
+		type Member,
+		members,
+		myEntries,
+		removeMember,
+		renameMember,
+		setPartner,
+		switchMember
+	} from './household';
 	import PinForm, { type PinTask } from './PinForm.svelte';
 
 	let menu = $state<HTMLElement>();
@@ -107,7 +120,32 @@
 					</button>
 				{/if}
 			</div>
+			{#if $members.length > 1}
+				<label class="flex flex-col gap-1 text-xs text-muted">
+					Toeslagpartner
+					<select
+						class="rounded-md bg-field px-2 py-1.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+						value={current?.partner ?? ''}
+						onchange={(e) => setPartner($me, e.currentTarget.value || undefined)}
+					>
+						<option value="">None</option>
+						{#each $members.filter((member) => member.id !== $me) as member (member.id)}
+							<option value={member.id}>{member.name || 'Unnamed'}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
 		</div>
+
+		<label class="mt-2 flex cursor-pointer items-center gap-2 border-t border-line px-2 pt-3 pb-1">
+			<input
+				type="checkbox"
+				class="accent-accent"
+				checked={$householdSettings.benefits}
+				onchange={(e) => householdSettings.set({ ...$householdSettings, benefits: e.currentTarget.checked })}
+			/>
+			Calculate toeslagen
+		</label>
 	{/if}
 
 	<div class="mt-2 flex flex-wrap gap-2 border-t border-line px-2 pt-3 pb-1">
