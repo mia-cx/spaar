@@ -95,3 +95,35 @@ export async function unseal(relay: CryptoKey, box: string, along: BufferSource)
 		return undefined; // Forged, altered, misrouted or from another household.
 	}
 }
+
+/** An emoji and its name, for screen readers and for reading it out to someone. */
+export type Emoji = readonly [symbol: string, name: string];
+
+/** Matrix's emoji for short authentication strings: 64 pictures chosen to be easy to tell apart and to name. */
+const EMOJI: readonly Emoji[] = [
+	['🐶', 'Dog'], ['🐱', 'Cat'], ['🦁', 'Lion'], ['🐎', 'Horse'], ['🦄', 'Unicorn'], ['🐷', 'Pig'], ['🐘', 'Elephant'], ['🐰', 'Rabbit'],
+	['🐼', 'Panda'], ['🐓', 'Rooster'], ['🐧', 'Penguin'], ['🐢', 'Turtle'], ['🐟', 'Fish'], ['🐙', 'Octopus'], ['🦋', 'Butterfly'], ['🌷', 'Flower'],
+	['🌳', 'Tree'], ['🌵', 'Cactus'], ['🍄', 'Mushroom'], ['🌏', 'Globe'], ['🌙', 'Moon'], ['☁️', 'Cloud'], ['🔥', 'Fire'], ['🍌', 'Banana'],
+	['🍎', 'Apple'], ['🍓', 'Strawberry'], ['🌽', 'Corn'], ['🍕', 'Pizza'], ['🎂', 'Cake'], ['❤️', 'Heart'], ['😀', 'Smiley'], ['🤖', 'Robot'],
+	['🎩', 'Hat'], ['👓', 'Glasses'], ['🔧', 'Spanner'], ['🎅', 'Santa'], ['👍', 'Thumbs up'], ['☂️', 'Umbrella'], ['⌛', 'Hourglass'], ['⏰', 'Clock'],
+	['🎁', 'Gift'], ['💡', 'Light bulb'], ['📕', 'Book'], ['✏️', 'Pencil'], ['📎', 'Paperclip'], ['✂️', 'Scissors'], ['🔒', 'Lock'], ['🔑', 'Key'],
+	['🔨', 'Hammer'], ['☎️', 'Telephone'], ['🏁', 'Flag'], ['🚂', 'Train'], ['🚲', 'Bicycle'], ['✈️', 'Aeroplane'], ['🚀', 'Rocket'], ['🏆', 'Trophy'],
+	['⚽', 'Ball'], ['🎸', 'Guitar'], ['🎺', 'Trumpet'], ['🔔', 'Bell'], ['⚓', 'Anchor'], ['🎧', 'Headphones'], ['📁', 'Folder'], ['📌', 'Pin']
+];
+const EMOJI_SHOWN = 6;
+const BITS_PER_EMOJI = 6;
+
+/**
+ * The emoji two devices compare to check that nobody sits between them. Both ends pass the same
+ * parts in any order (for a direct connection: both certificate fingerprints), so they see the
+ * same emoji; a device in the middle makes each end see a different connection, and so different emoji.
+ */
+export async function verificationEmoji(parts: readonly string[]): Promise<Emoji[]> {
+	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(['spaar verify', ...[...parts].sort()].join('\n'))));
+	const bits = [...digest.slice(0, 5)].reduce((value, byte) => (value << 8n) | BigInt(byte), 0n);
+	const spare = 40 - EMOJI_SHOWN * BITS_PER_EMOJI;
+	return Array.from({ length: EMOJI_SHOWN }, (_, index) => {
+		const shift = BigInt(spare + (EMOJI_SHOWN - 1 - index) * BITS_PER_EMOJI);
+		return EMOJI[Number((bits >> shift) & 63n)]!;
+	});
+}

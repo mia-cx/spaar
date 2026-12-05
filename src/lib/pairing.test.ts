@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHouseholdKey, newHouseholdKey, newNonce, prove, relayKey, roomOf, route, seal, unseal, verify } from './pairing';
+import { isHouseholdKey, newHouseholdKey, newNonce, prove, relayKey, roomOf, route, seal, unseal, verificationEmoji, verify } from './pairing';
 
 const connection = ['sha-256 AA:BB', 'sha-256 CC:DD'];
 
@@ -65,5 +65,18 @@ describe('pairing', () => {
 
 		expect(await unseal(relay, box, route('a', 'b'))).toEqual(budget);
 		expect(await unseal(relay, altered, route('a', 'b'))).toBeUndefined();
+	});
+
+	// Proves: both ends of one connection show the same emoji, and a device relaying the connection
+	// through itself makes the two ends show different ones.
+	it.each([
+		{ why: 'both ends of one connection', near: ['sha-256 AA:BB', 'sha-256 CC:DD'], far: ['sha-256 CC:DD', 'sha-256 AA:BB'], same: true },
+		{ why: 'a connection through a third party', near: ['sha-256 AA:BB', 'sha-256 EE:FF'], far: ['sha-256 99:88', 'sha-256 CC:DD'], same: false }
+	])('emoji for $why', async ({ near, far, same }) => {
+		const here = await verificationEmoji(near);
+		const there = await verificationEmoji(far);
+
+		expect(here).toHaveLength(6);
+		expect(here.join() === there.join()).toBe(same);
 	});
 });
