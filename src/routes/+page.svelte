@@ -206,16 +206,17 @@
 {/snippet}
 
 <!--
-	One line of an entry's breakdown, per payment: an editable deduction or part (`own`), or a
-	calculated line such as tax, net pay or bare rent. Its name sits in the stretching column, its
-	amount under Amount, with the sign on the left like the entry's own amount.
+	One line of an entry's breakdown, per payment: an editable deduction or part (`own`), a line
+	with its own editor (`edit`: tax withheld, bare rent), or a calculated line such as net pay. Its
+	name sits in the stretching column, its amount under Amount, with the sign on the left like the
+	entry's own amount.
 -->
 {#snippet line(
 	entry: Entry,
 	amount: number,
 	label: string,
 	own?: { line: Line; field: LineField },
-	edit?: { value: number | undefined; hint: number; set: (value: number | undefined) => void }
+	edit?: { value: number | undefined; hint: number; title: string; set: (value: number | undefined) => void }
 )}
 	{@const isTotal = !own && amount > 0}
 	{@const toDisplay = $breakdownById.get(entry.id)?.toDisplay ?? ($netById.get(entry.id)?.amount ?? entry.amount) / (entry.amount || 1)}
@@ -254,8 +255,8 @@
 							/>
 						{:else if edit}
 							<input
-								aria-label="{label} per payment, from your payslip"
-								title="Type the amount from your payslip, or leave empty for the calculated {edit.hint.toFixed(2)}"
+								aria-label="{label} per payment"
+								title={edit.title}
 								type="number"
 								{@attach wheelDigits}
 								min="0"
@@ -595,6 +596,7 @@
 							{@render line(entry, -split.tax, 'Tax withheld', undefined, {
 								value: entry.withheld,
 								hint: split.estimatedTax,
+								title: `Type the amount from your payslip, or leave empty for the calculated ${split.estimatedTax.toFixed(2)}`,
 								set: (withheld) => updateEntry(entry.id, { withheld })
 							})}
 						{:else}
@@ -606,7 +608,12 @@
 							{@render line(entry, -own.amount, '', { line: own, field: 'parts' })}
 						{/each}
 						{@render addLineRow(entry, 'parts', 'Add part')}
-						{@render line(entry, restOf(entry), isRent(entry) ? 'Bare rent (kale huur)' : 'Rest')}
+						{@render line(entry, restOf(entry), isRent(entry) ? 'Bare rent (kale huur)' : 'Rest', undefined, {
+							value: Math.abs(restOf(entry)),
+							hint: Math.abs(restOf(entry)),
+							title: 'Type this part and the total follows: it is this plus the parts above.',
+							set: (rest) => rest !== undefined && updateEntry(entry.id, { amount: -(rest + lineTotal(entry.parts)) })
+						})}
 					{/if}
 					{/if}
 				{/each}
