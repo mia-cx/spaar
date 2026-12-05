@@ -88,6 +88,14 @@ export function toggleGroup(id: string) {
 	entriesView.set({ ...rest, collapsed: collapsed.includes(id) ? collapsed.filter((other) => other !== id) : [...collapsed, id] });
 }
 
+/** Members the overview leaves out, by id. Everyone else counts, members added later included. */
+export const overviewHidden = persistentAtom<string[]>('budget:overview-hidden', [], { encode: JSON.stringify, decode: JSON.parse });
+
+export function toggleOverviewMember(id: string) {
+	const hidden = overviewHidden.get();
+	overviewHidden.set(hidden.includes(id) ? hidden.filter((other) => other !== id) : [...hidden, id]);
+}
+
 /** How the overview is laid out, remembered between visits. */
 export const viewSettings = persistentAtom<ViewSettings>(
 	'budget:view',

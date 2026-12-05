@@ -11,10 +11,12 @@
 		moneySettings,
 		PERIODS,
 		type Period,
-		spread
+		spread,
+		totalsByCategory
 	} from '#lib/budget.js';
 	import EntryDialog from '#lib/EntryDialog.svelte';
-	import { defaultCurrency, isAggregate, me, memberNames, members, missingCurrencies, totals, visibleEntries } from '#lib/household.js';
+	import { defaultCurrency, isAggregate, me, memberNames, members, missingCurrencies, visibleEntries } from '#lib/household.js';
+	import PeoplePicker from '#lib/PeoplePicker.svelte';
 	import { formatDay, MONTH_NAMES, yearView } from '#lib/calendar.js';
 	import BalanceChart from '#lib/charts/BalanceChart.svelte';
 	import { seriesFor } from '#lib/charts/colors.js';
@@ -22,10 +24,14 @@
 	import RankedBars from '#lib/charts/RankedBars.svelte';
 	import ShareBar from '#lib/charts/ShareBar.svelte';
 	import WeekChart from '#lib/charts/WeekChart.svelte';
-	import { type Mode, viewSettings } from '#lib/view.js';
+	import { type Mode, overviewHidden, viewSettings } from '#lib/view.js';
 	import RateTrend from '#lib/charts/RateTrend.svelte';
 	import { currencies, loadedRates, RATE_MODES, type RateMode } from '#lib/rates.js';
 	import { exportWorkbook } from '#lib/workbook.js';
+
+	/** What the overview counts: everything the member sees, minus the people they left out. */
+	const shown = $derived($visibleEntries.filter((entry) => !$overviewHidden.includes(entry.owner)));
+	const totals = $derived(totalsByCategory(shown));
 
 	let exporting = $state(false);
 	async function exportExcel() {
@@ -73,8 +79,8 @@
 
 	const settings = $derived($viewSettings);
 	const periods = $derived(ALL_PERIODS.filter((period) => settings.periods.includes(period)));
-	const series = $derived(seriesFor($visibleEntries));
-	const view = $derived(yearView($visibleEntries, year));
+	const series = $derived(seriesFor(shown));
+	const view = $derived(yearView(shown, year));
 
 	const perPeriod = (monthly: number, period: Period) => monthly * PERIODS[period];
 
@@ -92,7 +98,7 @@
 
 	const shareParts = $derived.by(() => {
 		const byName = new Map<string, number>();
-		for (const { name, amount } of $totals.spending) {
+		for (const { name, amount } of totals.spending) {
 			const folded = series.series(name);
 			byName.set(folded, (byName.get(folded) ?? 0) + amount);
 		}
@@ -103,7 +109,7 @@
 
 	const recipients = $derived.by(() => {
 		const byParty = new Map<string, number>();
-		for (const entry of $visibleEntries) {
+		for (const entry of shown) {
 			if (entry.amount >= 0 || isAggregate(entry)) continue;
 			const name = entry.party.trim() || entry.purpose.trim() || 'Unnamed';
 			byParty.set(name, (byParty.get(name) ?? 0) - spread(entry, 'year'));
@@ -137,8 +143,8 @@
 		value && max ? `color-mix(in oklch, var(--color-series-1) ${Math.round(8 + (value / max) * 32)}%, transparent)` : undefined;
 
 	const sections = $derived([
-		{ key: 'in', label: 'Income', totals: $totals.income, sum: $totals.totalIn },
-		{ key: 'out', label: 'Spending', totals: $totals.spending, sum: $totals.totalOut }
+		{ key: 'in', label: 'Income', totals: totals.income, sum: totals.totalIn },
+		{ key: 'out', label: 'Spending', totals: totals.spending, sum: totals.totalOut }
 	]);
 
 	const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–');
@@ -236,6 +242,9 @@
 		</p>
 	{:else}
 		<div class="-mb-6 flex flex-wrap items-center justify-end gap-2 text-sm">
+			{#if $members.length > 1}
+				<PeoplePicker />
+			{/if}
 			<label class="flex items-center gap-2 text-muted">
 				Show in
 				<select
@@ -281,7 +290,7 @@
 		{/if}
 
 		<section aria-label="Totals" class="grid grid-cols-3 gap-4 sm:gap-8">
-			{#each [['In', $totals.totalIn], ['Out', $totals.totalOut], ['Left', $totals.totalIn - $totals.totalOut]] as const as [label, monthly] (label)}
+			{#each [['In', totals.totalIn], ['Out', totals.totalOut], ['Left', totals.totalIn - totals.totalOut]] as const as [label, monthly] (label)}
 				<div class="flex flex-col gap-1">
 					<span class="text-sm text-muted">{label} per {periods[0]}</span>
 					<span class="text-lg font-semibold tracking-tight sm:text-4xl">{formatMoney(perPeriod(monthly, periods[0]))}</span>
@@ -377,7 +386,7 @@
 						<tfoot class="border-t-2 border-line font-semibold">
 							<tr>
 								<th scope="row" class="px-3 py-2.5 text-left">Left</th>
-								{@render amountCells($totals.totalIn - $totals.totalOut, 0, true)}
+								{@render amountCells(totals.totalIn - totals.totalOut, 0, true)}
 							</tr>
 						</tfoot>
 					</table>
