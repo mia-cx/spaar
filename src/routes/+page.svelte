@@ -157,7 +157,7 @@
 					</span>
 				{:else if column.key === 'perMonth'}
 					<span class="block truncate px-2 text-right {amount > 0 ? 'text-income' : 'text-spend'} {isTotal ? 'font-medium' : ''}">
-						{formatSigned(spread({ ...entry, amount }))}
+						{formatSigned(spread({ ...entry, amount: amount * ($breakdownById.get(entry.id)?.toDisplay ?? 1) }))}
 					</span>
 				{/if}
 			</td>

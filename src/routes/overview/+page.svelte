@@ -1,9 +1,20 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { type CategoryTotal, formatMoney, formatSigned, isDerived, PERIODS, type Period, spread } from '#lib/budget.js';
+	import {
+		type CategoryTotal,
+		displayCurrency,
+		entries,
+		formatMoney,
+		formatSigned,
+		isDerived,
+		moneySettings,
+		PERIODS,
+		type Period,
+		spread
+	} from '#lib/budget.js';
 	import EntryDialog from '#lib/EntryDialog.svelte';
-	import { isAggregate, me, memberNames, members, totals, visibleEntries } from '#lib/household.js';
+	import { defaultCurrency, isAggregate, me, memberNames, members, missingCurrencies, totals, visibleEntries } from '#lib/household.js';
 	import { formatDay, MONTH_NAMES, yearView } from '#lib/calendar.js';
 	import BalanceChart from '#lib/charts/BalanceChart.svelte';
 	import { seriesFor } from '#lib/charts/colors.js';
@@ -12,6 +23,8 @@
 	import ShareBar from '#lib/charts/ShareBar.svelte';
 	import WeekChart from '#lib/charts/WeekChart.svelte';
 	import { type Mode, viewSettings } from '#lib/view.js';
+	import RateTrend from '#lib/charts/RateTrend.svelte';
+	import { currencies, loadedRates, RATE_MODES, type RateMode } from '#lib/rates.js';
 
 	const PERIOD_LABELS: Record<Period, string> = { day: 'Day', week: 'Week', month: 'Month', quarter: 'Quarter', year: 'Year' };
 	const ALL_PERIODS = Object.keys(PERIODS) as Period[];
@@ -19,6 +32,28 @@
 		{ value: 'average', label: 'Averaged' },
 		{ value: 'calendar', label: 'By date' }
 	];
+
+	/** Currencies the household's entries are in. */
+	const usedCurrencies = $derived([...new Set($entries.map((entry) => entry.currency ?? $defaultCurrency))]);
+
+	/** A year of each used currency's value in the display currency, for the trend cards. */
+	const rateTrends = $derived.by(() => {
+		const to = $displayCurrency;
+		const perEuro = (code: string) => new Map(($loadedRates[code] ?? []).map(({ date, rate }) => [date, rate]));
+		return usedCurrencies
+			.filter((from) => from !== to)
+			.flatMap((from) => {
+				const fromRates = perEuro(from);
+				const toRates = perEuro(to);
+				const dates = [...(from === 'EUR' ? toRates : fromRates).keys()];
+				const points = dates.flatMap((date) => {
+					const fromRate = from === 'EUR' ? 1 : fromRates.get(date);
+					const toRate = to === 'EUR' ? 1 : toRates.get(date);
+					return fromRate && toRate ? [{ at: Date.parse(date), value: toRate / fromRate }] : [];
+				});
+				return points.length > 1 ? [{ from, to, points }] : [];
+			});
+	});
 
 	let year = $state(new Date().getFullYear());
 	/** The entry open in the edit dialog. */
@@ -189,6 +224,43 @@
 			No entries yet. <a href={resolve('/')} class="text-accent underline underline-offset-2">Add your first entry</a>
 		</p>
 	{:else}
+		<div class="-mb-6 flex flex-wrap items-center justify-end gap-2 text-sm">
+			<label class="flex items-center gap-2 text-muted">
+				Show in
+				<select
+					class="rounded-md bg-field px-2 py-1.5 font-mono text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+					value={$moneySettings.display}
+					onchange={(e) => moneySettings.set({ ...$moneySettings, display: e.currentTarget.value })}
+				>
+					{#each Object.keys($currencies).sort() as code (code)}
+						<option value={code}>{code}</option>
+					{/each}
+				</select>
+			</label>
+			{#if usedCurrencies.length > 1 || $displayCurrency !== usedCurrencies[0]}
+				<label class="flex items-center gap-2 text-muted">
+					at
+					<select
+						class="rounded-md bg-field px-2 py-1.5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+						value={$moneySettings.rates}
+						onchange={(e) => moneySettings.set({ ...$moneySettings, rates: e.currentTarget.value as RateMode })}
+					>
+						{#each Object.entries(RATE_MODES) as [value, label] (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
+		</div>
+
+		<!-- Amounts format in the display currency outside Svelte's tracking, so a currency change redraws everything below. -->
+		{#key $displayCurrency}
+		{#if $missingCurrencies.length}
+			<p role="status" class="rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+				No exchange rate for {$missingCurrencies.join(', ')} yet, so those entries are left out. Rates load when you’re online.
+			</p>
+		{/if}
+
 		<section aria-label="Totals" class="grid grid-cols-3 gap-4 sm:gap-8">
 			{#each [['In', $totals.totalIn], ['Out', $totals.totalOut], ['Left', $totals.totalIn - $totals.totalOut]] as const as [label, monthly] (label)}
 				<div class="flex flex-col gap-1">
@@ -379,5 +451,17 @@
 				<RankedBars rows={recipients} label="Biggest recipients per year" />
 			</section>
 		</div>
+
+		{#if rateTrends.length}
+			<section class="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5">
+				<h2 class="font-semibold">Exchange rates</h2>
+				<div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+					{#each rateTrends as trend (trend.from)}
+						<RateTrend {...trend} />
+					{/each}
+				</div>
+			</section>
+		{/if}
+		{/key}
 	{/if}
 </main>

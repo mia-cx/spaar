@@ -1,4 +1,6 @@
 import { persistentAtom } from '@nanostores/persistent';
+import { computed } from 'nanostores';
+import { BASE, loadedRates, type RateMode, rateOf } from './rates';
 
 export const UNITS = ['day', 'week', 'month', 'year'] as const;
 export type Unit = (typeof UNITS)[number];
@@ -31,6 +33,8 @@ export interface Entry {
 	/** Any day it is paid (YYYY-MM-DD); the schedule repeats from there in both directions. */
 	date: string;
 	category: string;
+	/** ISO currency of `amount` and `deductions`; unset means the household's default currency. */
+	currency?: string;
 	/** How income is taxed; unset means net. See TAX_KINDS. */
 	tax?: TaxKind;
 	/** Taken off a gross wage or benefit before tax, per payment, like a pension contribution or ANW-hiaat. Lowers taxable income and the net. */
@@ -78,7 +82,6 @@ export type Frequency = Pick<Entry, 'every' | 'unit'>;
 export const DERIVED = 'derived:';
 export const isDerived = (entry: Entry) => entry.id.startsWith(DERIVED);
 
-export const CURRENCY = 'EUR';
 export const UNCATEGORISED = 'Uncategorised';
 
 /** Today as YYYY-MM-DD in local time. */
@@ -164,16 +167,34 @@ export function totalsByCategory(list: readonly Entry[]) {
 	return { income, spending, totalIn: sum(income), totalOut: sum(spending) };
 }
 
-const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: CURRENCY });
-const compactMoney = new Intl.NumberFormat(undefined, {
-	style: 'currency',
-	currency: CURRENCY,
-	notation: 'compact',
-	maximumFractionDigits: 1
-});
-export const formatMoney = (amount: number) => money.format(amount);
-export const formatCompact = (amount: number) => compactMoney.format(amount);
-export const formatSigned = (amount: number) => (amount > 0 ? '+' : '') + money.format(amount);
+/** Per viewer: the currency the budget is shown in, and which exchange rate converts into it. */
+export const moneySettings = persistentAtom<{ display: string; rates: RateMode }>(
+	'budget:money',
+	{ display: BASE, rates: 'latest' },
+	{ encode: JSON.stringify, decode: JSON.parse }
+);
+
+/** The currency amounts are shown in: the chosen one once its rate is known, euros until then. */
+export const displayCurrency = computed([moneySettings, loadedRates], ({ display, rates }, loaded) =>
+	rateOf(display, rates, loaded) === undefined ? BASE : display
+);
+
+const formatters = new Map<string, Intl.NumberFormat>();
+const formatter = (currency: string, compact: boolean) => {
+	const key = `${currency}:${compact}`;
+	if (!formatters.has(key))
+		formatters.set(
+			key,
+			new Intl.NumberFormat(undefined, { style: 'currency', currency, ...(compact && { notation: 'compact', maximumFractionDigits: 1 }) })
+		);
+	return formatters.get(key)!;
+};
+
+/** Formats an amount in the display currency (or `currency`). */
+export const formatMoney = (amount: number, currency = displayCurrency.get()) => formatter(currency, false).format(amount);
+export const formatCompact = (amount: number, currency = displayCurrency.get()) => formatter(currency, true).format(amount);
+export const formatSigned = (amount: number, currency = displayCurrency.get()) =>
+	(amount > 0 ? '+' : '') + formatMoney(amount, currency);
 
 const NAMED_FREQUENCIES: Record<string, Frequency> = {
 	daily: { every: 1, unit: 'day' },

@@ -1,8 +1,19 @@
 import { persistentAtom } from '@nanostores/persistent';
 import { computed } from 'nanostores';
-import { categoryOf, DERIVED, type Entry, entries, newEntry, spread, totalsByCategory } from './budget';
+import {
+	categoryOf,
+	DERIVED,
+	displayCurrency,
+	type Entry,
+	entries,
+	moneySettings,
+	newEntry,
+	spread,
+	totalsByCategory
+} from './budget';
 import { benefitEntries } from './nl/benefits';
-import { breakdowns, withNet } from './nl/income';
+import { type Breakdown, breakdowns, withNet } from './nl/income';
+import { BASE, convert, loadedRates } from './rates';
 import { checkPin, createPinLock, type PinLock } from './pin';
 
 export interface Member {
@@ -22,7 +33,10 @@ export const members = persistentAtom<Member[]>('budget:members', [], json);
 export const me = persistentAtom<string>('budget:me', '');
 
 /** Household-wide choices. `benefits` adds the zorgtoeslag and huurtoeslag the household is entitled to. */
-export const householdSettings = persistentAtom<{ benefits: boolean }>('budget:household', { benefits: false }, json);
+export const householdSettings = persistentAtom<{ benefits: boolean; currency?: string }>('budget:household', { benefits: false }, json);
+
+/** The currency entries are in unless they name their own. */
+export const defaultCurrency = computed(householdSettings, (settings) => settings.currency ?? BASE);
 
 /** True while the current member sits behind their PIN: the app shows only the lock screen. */
 export const locked = persistentAtom<boolean>('budget:locked', false, json);
@@ -127,21 +141,68 @@ export function visibleTo(list: readonly Entry[], viewer: string): Entry[] {
 /** The year whose tax and benefit rules apply: this calendar year. */
 export const taxYear = () => new Date().getFullYear();
 
+/** How many euros one unit of each entry's currency is worth under the viewer's rate choice; missing while its rate is unknown. */
+const euroFactors = computed([entries, defaultCurrency, moneySettings, loadedRates], (list, source, money, rates) => {
+	const factors = new Map<string, number>();
+	for (const entry of list) {
+		const factor = convert(1, entry.currency ?? source, BASE, money.rates, rates);
+		if (factor !== undefined) factors.set(entry.id, factor);
+	}
+	return factors;
+});
+
+/** Currencies some entry uses whose exchange rate has not loaded; their entries are left out of the budget. */
+export const missingCurrencies = computed([entries, defaultCurrency, euroFactors], (list, source, factors) => [
+	...new Set(list.filter((entry) => !factors.has(entry.id)).map((entry) => entry.currency ?? source))
+]);
+
+/** Entries in euros, the currency Dutch tax and benefit rules work in. */
+const euroEntries = computed([entries, euroFactors], (list, factors) =>
+	list.flatMap((entry) => {
+		const factor = factors.get(entry.id);
+		if (factor === undefined) return [];
+		const deductions = entry.deductions?.map((deduction) => ({ ...deduction, amount: deduction.amount * factor }));
+		return [{ ...entry, amount: entry.amount * factor, ...(deductions && { deductions }) }];
+	})
+);
+
+/** Euros to the display currency. */
+const displayFactor = computed([displayCurrency, moneySettings, loadedRates], (display, money, rates) =>
+	convert(1, BASE, display, money.rates, rates) ?? 1
+);
+
 /**
- * Every entry as the budget counts it: gross salaries as their calculated
- * net, plus the benefits the household is entitled to.
+ * Every entry as the budget counts it, in the display currency: gross
+ * salaries as their calculated net, plus the benefits the household is
+ * entitled to. Tax and benefits are worked out in euros first.
  */
-export const budgetEntries = computed([entries, members, householdSettings], (list, people, settings) => {
+export const budgetEntries = computed([euroEntries, members, householdSettings, displayFactor], (list, people, settings, factor) => {
 	const year = taxYear();
 	const netted = withNet(list, year);
-	return settings.benefits ? [...netted, ...benefitEntries(list, people, year)] : netted;
+	const all = settings.benefits ? [...netted, ...benefitEntries(list, people, year)] : netted;
+	return all.map((entry) => ({ ...entry, amount: entry.amount * factor }));
 });
 
 /** Net amounts by entry id, for showing a gross entry's net beside it. */
 export const netById = computed(budgetEntries, (list) => new Map(list.map((entry) => [entry.id, entry])));
 
-/** How each payment of gross income splits into deductions, tax and net, by entry id. */
-export const breakdownById = computed(entries, (list) => breakdowns(list, taxYear()));
+/**
+ * How each payment of gross income splits into deductions, tax and net, by
+ * entry id, in the entry's own currency; `toDisplay` converts it for display.
+ */
+export const breakdownById = computed([euroEntries, euroFactors, displayFactor], (list, factors, display) => {
+	const inOwn = new Map<string, Breakdown & { toDisplay: number }>();
+	for (const [id, split] of breakdowns(list, taxYear())) {
+		const toEuro = factors.get(id) ?? 1;
+		inOwn.set(id, {
+			deductions: split.deductions / toEuro,
+			tax: split.tax / toEuro,
+			net: split.net / toEuro,
+			toDisplay: toEuro * display
+		});
+	}
+	return inOwn;
+});
 
 /** What the current member sees; nothing while they are locked. */
 export const visibleEntries = computed([budgetEntries, me, locked], (list, viewer, isLocked) =>

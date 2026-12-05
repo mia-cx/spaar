@@ -3,7 +3,9 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
-	import { categories, ensureHousehold, locked, me } from '#lib/household.js';
+	import { entries, moneySettings } from '#lib/budget.js';
+	import { categories, defaultCurrency, ensureHousehold, locked, me } from '#lib/household.js';
+	import { ensureRates } from '#lib/rates.js';
 	import MemberMenu from '#lib/MemberMenu.svelte';
 	import PinForm from '#lib/PinForm.svelte';
 	import { exposeBudgetTools } from '#lib/webmcp.js';
@@ -13,6 +15,10 @@
 
 	ensureHousehold();
 	$effect(exposeBudgetTools);
+	// Exchange rates for every currency in use, the default and the display currency; refreshed daily.
+	$effect(() => {
+		ensureRates([...$entries.map((entry) => entry.currency ?? $defaultCurrency), $defaultCurrency, $moneySettings.display]);
+	});
 
 	const links = [
 		{ href: resolve('/'), label: 'Entries' },

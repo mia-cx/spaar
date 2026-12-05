@@ -1,8 +1,8 @@
 /// <reference types="webmcp-types" />
 import {
 	addEntries,
-	CURRENCY,
 	describeFrequency,
+	displayCurrency,
 	type Entry,
 	type EntryFields,
 	entries,
@@ -20,6 +20,7 @@ import {
 import { formatDay, MONTH_NAMES, yearView } from './calendar';
 import { addMember, canEdit, findMember, isAggregate, locked, me, memberNames, visibleEntries } from './household';
 import { addRelated } from './related';
+import { currencies } from './rates';
 
 /** Registers a WebMCP tool when the browser supports it; returns its unregister function. */
 export function exposeTool<const I extends object = object, const O extends object = object>(
@@ -40,7 +41,8 @@ const TAX_KIND_KEYS = Object.keys(TAX_KINDS) as TaxKind[];
 const ENTRY_FIELDS = {
 	party: { type: 'string', description: 'Who receives the money, or who pays it for income.' },
 	purpose: { type: 'string', description: 'What the money is for, e.g. "rent" or "phone plan".' },
-	amount: { type: 'number', description: `Amount per payment in ${CURRENCY}. Negative for money out, positive for income.` },
+	amount: { type: 'number', description: 'Amount per payment in its currency. Negative for money out, positive for income.' },
+	currency: { type: 'string', description: 'ISO code like "EUR" or "USD". Defaults to the household currency.' },
 	frequency: {
 		type: 'string',
 		description: 'How often it repeats: "daily", "weekly", "monthly", "quarterly", "yearly", or "every 3 weeks".'
@@ -83,18 +85,24 @@ interface FieldInput {
 	visibility?: string;
 	tax?: string;
 	deductions?: { label: string; amount: number }[];
+	currency?: string;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const round = (amount: number) => Math.round(amount * 100) / 100;
 
 /** Turns agent input into entry fields, or a message saying what to fix. */
-function readFields({ frequency, amount, date, visibility, tax, deductions, ...text }: FieldInput): EntryFields | string {
+function readFields({ frequency, amount, date, visibility, tax, deductions, currency, ...text }: FieldInput): EntryFields | string {
 	const fields: EntryFields = { ...text };
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
 		fields.amount = round(amount);
 		fields.estimate = false;
+	}
+	if (currency !== undefined) {
+		const code = currency.trim().toUpperCase();
+		if (!(code in currencies.get())) return `currency "${currency}" has no exchange rate; use one of ${Object.keys(currencies.get()).join(', ')}.`;
+		fields.currency = code;
 	}
 	if (deductions !== undefined) {
 		if (deductions.some((deduction) => !(deduction.amount >= 0))) return 'each deduction amount must be zero or more.';
@@ -126,7 +134,7 @@ const nameOf = (id: string) => memberNames.get().get(id) ?? 'Unknown';
 
 const perMonth = () => {
 	const { totalIn, totalOut } = totalsByCategory(visible());
-	return { perMonth: { in: round(totalIn), out: round(totalOut), left: round(totalIn - totalOut) } };
+	return { currency: displayCurrency.get(), perMonth: { in: round(totalIn), out: round(totalOut), left: round(totalIn - totalOut) } };
 };
 
 /** The entry `id` if the current member may change it, else a message saying why not. */
@@ -221,7 +229,7 @@ export function exposeBudgetTools(): () => void {
 		}),
 		exposeBudgetTool({
 			name: 'get-budget-overview',
-			description: `Summarises the household budget in ${CURRENCY}: income and spending per category per month, and the heaviest months and weeks of a year by date.`,
+			description: `Summarises the household budget in the viewer's display currency: income and spending per category per month, and the heaviest months and weeks of a year by date.`,
 			inputSchema: {
 				type: 'object',
 				properties: { year: { type: 'integer', description: 'Calendar year for the heaviest months and weeks. Defaults to this year.' } }

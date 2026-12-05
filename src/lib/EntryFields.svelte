@@ -5,11 +5,21 @@
 <script module lang="ts">
 	import { SvelteMap } from 'svelte/reactivity';
 	import { wheelDigits } from './wheelDigits';
+	import { defaultCurrency } from './household';
+	import { currencies } from './rates';
 	import { type Entry, TAX_KINDS, type TaxKind, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
 
 	export { amount, category, date, frequency, party, purpose, taxation, visibility };
 
 	const nameOf = (entry: Entry) => entry.party || entry.purpose || 'this entry';
+
+	/** The household default currency and the currencies with exchange rates, mirrored into reactive state for the snippets. */
+	const money = $state({ fallback: defaultCurrency.get(), codes: Object.keys(currencies.get()) });
+	defaultCurrency.subscribe((code) => (money.fallback = code));
+	currencies.subscribe((list) => (money.codes = Object.keys(list)));
+
+	/** Every currency with exchange rates, plus `current` even before the list has loaded. */
+	const currencyCodes = (current: string) => [...new Set([current, ...money.codes])].sort();
 
 	/** A number field as wide as its digits, so the sign beside it stays next to the number. */
 	const hugging = (field: string) => `${field.replace('w-full', '')} [field-sizing:content] min-w-[6ch] max-w-full`;
@@ -50,7 +60,16 @@
 {#snippet amount(entry: Entry, field: string)}
 	{@const sign = signOf(entry)}
 	{@const tone = sign > 0 ? 'text-income' : 'text-spend'}
-	<span class="flex items-center justify-end gap-0.5">
+	{@const currency = entry.currency ?? money.fallback}
+	<span class="flex items-center gap-0.5">
+		<button
+			type="button"
+			aria-label="{sign > 0 ? 'Money in' : 'Money out'}. Switch {nameOf(entry)} to money {sign > 0 ? 'out' : 'in'}"
+			class="grid size-7 shrink-0 place-items-center rounded-md font-mono text-base {tone} hover:bg-field focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+			onclick={() => setSign(entry, sign > 0 ? -1 : 1)}
+		>
+			{sign > 0 ? '+' : '−'}
+		</button>
 		{#if entry.estimate}
 			<button
 				type="button"
@@ -62,14 +81,7 @@
 				≈
 			</button>
 		{/if}
-		<button
-			type="button"
-			aria-label="{sign > 0 ? 'Money in' : 'Money out'}. Switch {nameOf(entry)} to money {sign > 0 ? 'out' : 'in'}"
-			class="grid size-7 shrink-0 place-items-center rounded-md font-mono text-base {tone} hover:bg-field focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-			onclick={() => setSign(entry, sign > 0 ? -1 : 1)}
-		>
-			{sign > 0 ? '+' : '−'}
-		</button>
+		<span class="ml-auto"></span>
 		<input
 			aria-label="Amount for {nameOf(entry)}{entry.estimate ? ', estimated' : ''}"
 			type="number"
@@ -87,6 +99,16 @@
 			}}
 			onchange={(e) => updateEntry(entry.id, { amount: sign * Math.abs(e.currentTarget.valueAsNumber || 0), estimate: false })}
 		/>
+		<select
+			aria-label="Currency of {nameOf(entry)}"
+			class="w-auto shrink-0 appearance-none rounded-md bg-transparent px-1 py-1.5 font-mono text-xs text-muted outline-none hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+			value={currency}
+			onchange={(e) => updateEntry(entry.id, { currency: e.currentTarget.value === money.fallback ? undefined : e.currentTarget.value })}
+		>
+			{#each currencyCodes(currency) as code (code)}
+				<option value={code}>{code}</option>
+			{/each}
+		</select>
 	</span>
 {/snippet}
 

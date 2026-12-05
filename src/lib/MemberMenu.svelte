@@ -3,6 +3,7 @@
 	import { tick } from 'svelte';
 	import {
 		addMember,
+		defaultCurrency,
 		householdSettings,
 		lock,
 		locked,
@@ -16,6 +17,7 @@
 		switchMember
 	} from './household';
 	import PinForm, { type PinTask } from './PinForm.svelte';
+	import { currencies } from './rates';
 
 	let menu = $state<HTMLElement>();
 	let dialog = $state<HTMLDialogElement>();
@@ -147,6 +149,18 @@
 				onchange={(e) => householdSettings.set({ ...$householdSettings, benefits: e.currentTarget.checked })}
 			/>
 			Calculate toeslagen
+		</label>
+		<label class="flex items-center justify-between gap-2 px-2 pt-2 pb-1">
+			Household currency
+			<select
+				class="rounded-md bg-field px-2 py-1 font-mono text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+				value={$defaultCurrency}
+				onchange={(e) => householdSettings.set({ ...$householdSettings, currency: e.currentTarget.value })}
+			>
+				{#each Object.keys($currencies).sort() as code (code)}
+					<option value={code}>{code}</option>
+				{/each}
+			</select>
 		</label>
 	{/if}
 
