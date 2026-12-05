@@ -1,16 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
-	import {
-		type CategoryTotal,
-		entries,
-		formatMoney,
-		formatSigned,
-		PERIODS,
-		type Period,
-		spread,
-		totals
-	} from '#lib/budget.js';
+	import { type CategoryTotal, formatMoney, formatSigned, PERIODS, type Period, spread } from '#lib/budget.js';
+	import EntryDialog from '#lib/EntryDialog.svelte';
+	import { isAggregate, me, memberNames, members, totals, visibleEntries } from '#lib/household.js';
 	import { formatDay, MONTH_NAMES, yearView } from '#lib/calendar.js';
 	import BalanceChart from '#lib/charts/BalanceChart.svelte';
 	import { seriesFor } from '#lib/charts/colors.js';
@@ -28,12 +21,14 @@
 	];
 
 	let year = $state(new Date().getFullYear());
+	/** The entry open in the edit dialog. */
+	let editing = $state<string>();
 	const expanded = new SvelteSet<string>();
 
 	const settings = $derived($viewSettings);
 	const periods = $derived(ALL_PERIODS.filter((period) => settings.periods.includes(period)));
-	const series = $derived(seriesFor($entries));
-	const view = $derived(yearView($entries, year));
+	const series = $derived(seriesFor($visibleEntries));
+	const view = $derived(yearView($visibleEntries, year));
 
 	const perPeriod = (monthly: number, period: Period) => monthly * PERIODS[period];
 
@@ -62,8 +57,8 @@
 
 	const recipients = $derived.by(() => {
 		const byParty = new Map<string, number>();
-		for (const entry of $entries) {
-			if (entry.amount >= 0) continue;
+		for (const entry of $visibleEntries) {
+			if (entry.amount >= 0 || isAggregate(entry)) continue;
 			const name = entry.party.trim() || entry.purpose.trim() || 'Unnamed';
 			byParty.set(name, (byParty.get(name) ?? 0) - spread(entry, 'year'));
 		}
@@ -75,7 +70,7 @@
 			.map((week) => ({
 				...week,
 				payments: view.payments
-					.filter(({ entry, at }) => entry.amount < 0 && at >= week.start && at < week.start + 7 * 86_400_000)
+					.filter(({ entry, at }) => entry.amount < 0 && !isAggregate(entry) && at >= week.start && at < week.start + 7 * 86_400_000)
 					.sort((a, b) => a.entry.amount - b.entry.amount)
 			}))
 			.filter((week) => week.out)
@@ -109,7 +104,7 @@
 </script>
 
 <svelte:head>
-	<title>Overview · Budget</title>
+	<title>Overview · Household budget</title>
 </svelte:head>
 
 {#snippet amountCells(monthly: number, whole: number, signed = false)}
@@ -154,9 +149,25 @@
 	</tr>
 	{#if expanded.has(key)}
 		{#each total.entries as entry (entry.id)}
+			{@const owner = $members.length > 1 && entry.owner !== $me ? $memberNames.get(entry.owner) : undefined}
 			<tr class="text-muted">
-				<td class="py-1.5 pr-3 pl-12">
-					<span class="text-ink">{entry.party || 'Unnamed'}</span>{#if entry.purpose}&nbsp;· {entry.purpose}{/if}
+				<td class="py-0.5 pr-1 pl-10">
+					{#if isAggregate(entry)}
+						<span class="block px-2 py-1"><span class="text-ink">{owner}</span> · private total</span>
+					{:else}
+						<button
+							type="button"
+							class="group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-field focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+							onclick={() => (editing = entry.id)}
+						>
+							<span class="truncate">
+								{#if owner}{owner}:&nbsp;{/if}<span class="text-ink">{entry.party || 'Unnamed'}</span>{#if entry.purpose}&nbsp;· {entry.purpose}{/if}
+							</span>
+							<svg viewBox="0 0 16 16" class="ml-auto size-3.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true">
+								<path d="M10.5 3.5l2 2L6 12H4v-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+							</svg>
+						</button>
+					{/if}
 				</td>
 				{@render amountCells(Math.abs(spread(entry)), sum)}
 			</tr>
@@ -164,10 +175,12 @@
 	{/if}
 {/snippet}
 
+<EntryDialog bind:id={editing} />
+
 <main class="flex flex-col gap-10">
 	<h1 class="sr-only">Overview</h1>
 
-	{#if !$entries.length}
+	{#if !$visibleEntries.length}
 		<p class="rounded-xl border border-line bg-surface px-6 py-16 text-center text-muted">
 			No entries yet. <a href={resolve('/')} class="text-accent underline underline-offset-2">Add your first entry</a>
 		</p>

@@ -4,14 +4,19 @@ import {
 	CURRENCY,
 	describeFrequency,
 	type Entry,
+	type EntryFields,
 	entries,
 	newEntry,
 	parseFrequency,
 	removeEntries,
+	spread,
 	totalsByCategory,
-	updateEntry
+	updateEntry,
+	VISIBILITIES,
+	type Visibility
 } from './budget';
 import { formatDay, MONTH_NAMES, yearView } from './calendar';
+import { addMember, canEdit, findMember, isAggregate, me, memberNames, visibleTo } from './household';
 
 /** Registers a WebMCP tool when the browser supports it; returns its unregister function. */
 export function exposeTool<const I extends object = object, const O extends object = object>(
@@ -26,6 +31,8 @@ export function exposeTool<const I extends object = object, const O extends obje
 	return () => registration.abort();
 }
 
+const VISIBILITY_KEYS = Object.keys(VISIBILITIES) as Visibility[];
+
 const ENTRY_FIELDS = {
 	party: { type: 'string', description: 'Who receives the money, or who pays it for income.' },
 	purpose: { type: 'string', description: 'What the money is for, e.g. "rent" or "phone plan".' },
@@ -35,7 +42,13 @@ const ENTRY_FIELDS = {
 		description: 'How often it repeats: "daily", "weekly", "monthly", "quarterly", "yearly", or "every 3 weeks".'
 	},
 	date: { type: 'string', description: 'Any date it is paid, YYYY-MM-DD. Repeats from there. Defaults to today.' },
-	category: { type: 'string', description: 'Budget category, e.g. "Housing". Reuse existing ones.' }
+	category: { type: 'string', description: 'Budget category, e.g. "Housing". Reuse existing ones.' },
+	visibility: {
+		type: 'string',
+		enum: VISIBILITY_KEYS,
+		description:
+			'What other members see: "shared" everything (default); private as a total in its "category", a "personal" total, or a "household" total.'
+	}
 } as const;
 
 interface FieldInput {
@@ -45,13 +58,15 @@ interface FieldInput {
 	frequency?: string;
 	date?: string;
 	category?: string;
+	visibility?: string;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const round = (amount: number) => Math.round(amount * 100) / 100;
 
 /** Turns agent input into entry fields, or a message saying what to fix. */
-function readFields({ frequency, amount, date, ...text }: FieldInput): Partial<Omit<Entry, 'id'>> | string {
-	const fields: Partial<Omit<Entry, 'id'>> = { ...text };
+function readFields({ frequency, amount, date, visibility, ...text }: FieldInput): EntryFields | string {
+	const fields: EntryFields = { ...text };
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
 		fields.amount = round(amount);
@@ -65,15 +80,27 @@ function readFields({ frequency, amount, date, ...text }: FieldInput): Partial<O
 		if (!ISO_DATE.test(date) || Number.isNaN(Date.parse(date))) return `date "${date}" must be YYYY-MM-DD.`;
 		fields.date = date;
 	}
+	if (visibility !== undefined) {
+		if (!VISIBILITY_KEYS.includes(visibility as Visibility)) return `visibility must be one of ${VISIBILITY_KEYS.join(', ')}.`;
+		fields.visibility = visibility as Visibility;
+	}
 	return fields;
 }
 
-const round = (amount: number) => Math.round(amount * 100) / 100;
+const visible = () => visibleTo(entries.get(), me.get());
+const nameOf = (id: string) => memberNames.get().get(id) ?? 'Unknown';
 
 const perMonth = () => {
-	const { totalIn, totalOut } = totalsByCategory(entries.get());
+	const { totalIn, totalOut } = totalsByCategory(visible());
 	return { perMonth: { in: round(totalIn), out: round(totalOut), left: round(totalIn - totalOut) } };
 };
+
+/** The entry `id` if the current member may change it, else a message saying why not. */
+function editable(id: string): Entry | string {
+	const entry = entries.get().find((candidate) => candidate.id === id);
+	if (!entry || !canEdit(entry, me.get())) return `No entry with id "${id}" you can change. Call list-budget-entries for ids.`;
+	return entry;
+}
 
 /** Registers the budget tools; returns a function that unregisters them all. */
 export function exposeBudgetTools(): () => void {
@@ -81,54 +108,72 @@ export function exposeBudgetTools(): () => void {
 		exposeTool({
 			name: 'add-budget-entries',
 			description:
-				'Adds recurring payments and income to the budget in one go. Use it to seed or extend the budget. Adds nothing if any entry is invalid, and says which to fix.',
+				'Adds recurring payments and income to the household budget in one go. Use it to seed or extend the budget. Adds nothing if any entry is invalid, and says which to fix.',
 			inputSchema: {
 				type: 'object',
 				properties: {
 					entries: {
 						type: 'array',
-						items: { type: 'object', properties: ENTRY_FIELDS, required: ['party', 'amount', 'frequency'] }
+						items: {
+							type: 'object',
+							properties: {
+								...ENTRY_FIELDS,
+								owner: {
+									type: 'string',
+									description: 'Household member it belongs to, by name. Defaults to the current member; new names join the household.'
+								}
+							},
+							required: ['party', 'amount', 'frequency']
+						}
 					}
 				},
 				required: ['entries']
 			},
 			execute({ entries: input }) {
 				const problems: string[] = [];
-				const added = input.map((item, index) => {
+				const parsed = input.map((item, index) => {
 					const fields = readFields(item);
 					if (typeof fields === 'string') problems.push(`entries[${index}]: ${fields}`);
-					return newEntry(typeof fields === 'string' ? {} : fields);
+					return { fields: typeof fields === 'string' ? {} : fields, owner: item.owner?.trim() };
 				});
 				if (problems.length) return `Added nothing. Fix and resend all entries:\n${problems.join('\n')}`;
+				const added = parsed.map(({ fields, owner }) =>
+					newEntry({ ...fields, owner: owner ? (findMember(owner) ?? addMember(owner)).id : me.get() })
+				);
 				addEntries(added);
 				return { added: added.length, ids: added.map((entry) => entry.id), ...perMonth() };
 			}
 		}),
 		exposeTool({
 			name: 'list-budget-entries',
-			description: 'Lists every budget entry with its id. Amounts are per payment; negative is money out.',
+			description:
+				'Lists the budget entries the current member can see, with ids, plus other members\' private entries as totals only. Amounts are per payment; negative is money out.',
 			inputSchema: { type: 'object', properties: {} },
 			annotations: { readOnlyHint: true, untrustedContentHint: true },
 			execute(_input) {
+				const list = visible();
 				return {
-					entries: entries.get().map(({ every, unit, ...entry }) => ({
-						...entry,
-						frequency: describeFrequency({ every, unit })
-					})),
+					currentMember: nameOf(me.get()),
+					entries: list
+						.filter((entry) => !isAggregate(entry))
+						.map(({ every, unit, owner, ...entry }) => ({ ...entry, owner: nameOf(owner), frequency: describeFrequency({ every, unit }) })),
+					privateTotals: list
+						.filter(isAggregate)
+						.map((entry) => ({ owner: nameOf(entry.owner), shownAs: entry.category, perMonth: round(spread(entry)) })),
 					...perMonth()
 				};
 			}
 		}),
 		exposeTool({
 			name: 'get-budget-overview',
-			description: `Summarises the budget in ${CURRENCY}: income and spending per category per month, and the heaviest months and weeks of a year by date.`,
+			description: `Summarises the household budget in ${CURRENCY}: income and spending per category per month, and the heaviest months and weeks of a year by date.`,
 			inputSchema: {
 				type: 'object',
 				properties: { year: { type: 'integer', description: 'Calendar year for the heaviest months and weeks. Defaults to this year.' } }
 			},
 			annotations: { readOnlyHint: true, untrustedContentHint: true },
 			execute({ year = new Date().getFullYear() }) {
-				const list = entries.get();
+				const list = visible();
 				const { income, spending } = totalsByCategory(list);
 				const view = yearView(list, year);
 				const named = (totals: typeof income) => totals.map(({ name, amount }) => ({ category: name, perMonth: round(amount) }));
@@ -149,35 +194,40 @@ export function exposeBudgetTools(): () => void {
 		}),
 		exposeTool({
 			name: 'update-budget-entry',
-			description: 'Changes fields of one budget entry by id. Omitted fields stay as they are.',
+			description:
+				'Changes fields of one budget entry by id: your own, or any shared entry. Only the owner can change visibility. Omitted fields stay as they are.',
 			inputSchema: {
 				type: 'object',
 				properties: { id: { type: 'string', description: 'Entry id from list-budget-entries.' }, ...ENTRY_FIELDS },
 				required: ['id']
 			},
 			execute({ id, ...input }) {
-				if (!entries.get().some((entry) => entry.id === id)) return `No entry with id "${id}". Call list-budget-entries for ids.`;
+				const entry = editable(id);
+				if (typeof entry === 'string') return entry;
 				const fields = readFields(input);
 				if (typeof fields === 'string') return `Changed nothing: ${fields}`;
+				if (fields.visibility && entry.owner !== me.get()) return `Changed nothing: only ${nameOf(entry.owner)} can change its visibility.`;
 				updateEntry(id, fields);
 				return { updated: id, ...perMonth() };
 			}
 		}),
 		exposeTool({
 			name: 'delete-budget-entries',
-			description: 'Deletes budget entries by id, or every entry with all: true.',
+			description: 'Deletes budget entries by id (your own or shared ones), or all of your own entries with all: true.',
 			inputSchema: {
 				type: 'object',
 				properties: {
 					ids: { type: 'array', items: { type: 'string' }, description: 'Entry ids from list-budget-entries.' },
-					all: { type: 'boolean', description: 'Delete every entry.' }
+					all: { type: 'boolean', description: 'Delete every entry you own.' }
 				}
 			},
 			annotations: { consequentialHint: true },
 			execute({ ids = [], all = false }) {
-				const before = entries.get().length;
-				removeEntries(new Set(all ? entries.get().map((entry) => entry.id) : ids));
-				return { deleted: before - entries.get().length, ...perMonth() };
+				const targets = all
+					? entries.get().filter((entry) => entry.owner === me.get())
+					: ids.map(editable).filter((entry): entry is Entry => typeof entry !== 'string');
+				removeEntries(new Set(targets.map((entry) => entry.id)));
+				return { deleted: targets.length, ...perMonth() };
 			}
 		})
 	];

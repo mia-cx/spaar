@@ -1,20 +1,13 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import {
-		addEntries,
-		categories,
-		entries,
-		type Entry,
-		formatSigned,
-		newEntry,
-		removeEntries,
-		spread,
-		UNITS,
-		updateEntry
-	} from '#lib/budget.js';
+	import { addEntries, type Entry, formatSigned, newEntry, removeEntries, spread } from '#lib/budget.js';
+	import * as fields from '#lib/EntryFields.svelte';
+	import ColumnResizer from '#lib/ColumnResizer.svelte';
+	import { me, myEntries } from '#lib/household.js';
+	import { columnWidths, setColumnWidth } from '#lib/view.js';
 
 	async function addRow() {
-		const entry = newEntry();
+		const entry = newEntry({ owner: $me });
 		addEntries([entry]);
 		await tick();
 		document.querySelector<HTMLInputElement>(`[data-row="${entry.id}"] input`)?.focus();
@@ -22,7 +15,7 @@
 
 	/** Enter in the last row starts a new one, so a list can be typed without the mouse. */
 	function onRowKeydown(event: KeyboardEvent, entry: Entry) {
-		if (event.key !== 'Enter' || $entries.at(-1)?.id !== entry.id) return;
+		if (event.key !== 'Enter' || $myEntries.at(-1)?.id !== entry.id) return;
 		(event.target as HTMLElement).dispatchEvent(new Event('change', { bubbles: true }));
 		addRow();
 	}
@@ -31,109 +24,63 @@
 
 	const field =
 		'w-full rounded-md bg-transparent px-2 py-1.5 outline-none hover:bg-field focus-visible:bg-field focus-visible:ring-2 focus-visible:ring-accent';
+	/** Resizable columns, with their default widths in px. */
+	const COLUMNS = [
+		{ key: 'party', label: 'To / from', width: 180, input: fields.party },
+		{ key: 'purpose', label: 'Purpose', width: 200, input: fields.purpose },
+		{ key: 'amount', label: 'Amount', width: 120, input: fields.amount, end: true },
+		{ key: 'every', label: 'Every', width: 170, input: fields.frequency },
+		{ key: 'date', label: 'Date', width: 150, input: fields.date },
+		{ key: 'category', label: 'Category', width: 150, input: fields.category },
+		{ key: 'visibility', label: 'Others see', width: 210, input: fields.visibility },
+		{ key: 'perMonth', label: 'Per month', width: 120, end: true }
+	];
+	const DELETE_WIDTH = 44;
+
+	const widthOf = (column: (typeof COLUMNS)[number]) => $columnWidths[column.key] ?? column.width;
+	const tableWidth = $derived(COLUMNS.reduce((sum, column) => sum + widthOf(column), DELETE_WIDTH));
 </script>
 
 <svelte:head>
-	<title>Entries · Budget</title>
+	<title>Entries · Household budget</title>
 </svelte:head>
 
 <main class="flex flex-col gap-3">
-	<h1 class="sr-only">Entries</h1>
-	<div class="overflow-x-auto rounded-xl border border-line bg-surface">
-		<table class="tabular w-full min-w-[60rem] text-sm">
+	<h1 class="sr-only">Your entries</h1>
+	<div class="w-fit max-w-full overflow-x-auto rounded-xl border border-line bg-surface">
+		<table class="tabular table-fixed text-sm" style:width="{tableWidth}px">
+			<colgroup>
+				{#each COLUMNS as column (column.key)}
+					<col style:width="{widthOf(column)}px" />
+				{/each}
+				<col style:width="{DELETE_WIDTH}px" />
+			</colgroup>
 			<thead class="text-left text-muted">
 				<tr class="border-b border-line">
-					<th class="px-3 py-2 font-medium">Who</th>
-					<th class="px-3 py-2 font-medium">Purpose</th>
-					<th class="w-32 px-3 py-2 text-right font-medium">Amount</th>
-					<th class="w-44 px-3 py-2 font-medium">Every</th>
-					<th class="w-36 px-3 py-2 font-medium">Date</th>
-					<th class="w-40 px-3 py-2 font-medium">Category</th>
-					<th class="w-32 px-3 py-2 text-right font-medium">Per month</th>
-					<th class="w-10"><span class="sr-only">Delete</span></th>
+					{#each COLUMNS as column (column.key)}
+						<th class="relative px-3 py-2 font-medium {column.end ? 'text-right' : ''}">
+							<span class="block truncate">{column.label}</span>
+							<ColumnResizer
+								label={column.label}
+								width={widthOf(column)}
+								onresize={(width) => setColumnWidth(column.key, width)}
+							/>
+						</th>
+					{/each}
+					<th><span class="sr-only">Delete</span></th>
 				</tr>
 			</thead>
 			<tbody>
-				{#each $entries as entry (entry.id)}
-					{@const name = entry.party || entry.purpose || 'this row'}
+				{#each $myEntries as entry (entry.id)}
 					<tr data-row={entry.id} class="border-b border-line last:border-0" onkeydown={(e) => onRowKeydown(e, entry)}>
-						<td class="px-1 py-1">
-							<input
-								aria-label="Who"
-								class={field}
-								value={entry.party}
-								oninput={(e) => updateEntry(entry.id, { party: e.currentTarget.value })}
-							/>
-						</td>
-						<td class="px-1 py-1">
-							<input
-								aria-label="Purpose"
-								class={field}
-								value={entry.purpose}
-								oninput={(e) => updateEntry(entry.id, { purpose: e.currentTarget.value })}
-							/>
-						</td>
-						<td class="px-1 py-1">
-							<input
-								aria-label="Amount for {name}"
-								type="number"
-								step="0.01"
-								inputmode="decimal"
-								placeholder="-0.00"
-								class="{field} text-right {tone(entry.amount)}"
-								value={entry.amount || ''}
-								onchange={(e) => updateEntry(entry.id, { amount: e.currentTarget.valueAsNumber || 0 })}
-							/>
-						</td>
-						<td class="px-1 py-1">
-							<div class="flex">
-								<input
-									aria-label="Repeat count for {name}"
-									type="number"
-									min="1"
-									step="1"
-									class="{field} w-14 text-right"
-									value={entry.every}
-									onchange={(e) =>
-										updateEntry(entry.id, { every: Math.max(1, Math.round(e.currentTarget.valueAsNumber) || 1) })}
-								/>
-								<select
-									aria-label="Repeat unit for {name}"
-									class={field}
-									value={entry.unit}
-									onchange={(e) => updateEntry(entry.id, { unit: e.currentTarget.value as Entry['unit'] })}
-								>
-									{#each UNITS as unit (unit)}
-										<option value={unit}>{entry.every === 1 ? unit : `${unit}s`}</option>
-									{/each}
-								</select>
-							</div>
-						</td>
-						<td class="px-1 py-1">
-							<input
-								aria-label="Payment date for {name}"
-								type="date"
-								class={field}
-								value={entry.date}
-								onchange={(e) => e.currentTarget.value && updateEntry(entry.id, { date: e.currentTarget.value })}
-							/>
-						</td>
-						<td class="px-1 py-1">
-							<input
-								aria-label="Category for {name}"
-								list="categories"
-								class={field}
-								value={entry.category}
-								oninput={(e) => updateEntry(entry.id, { category: e.currentTarget.value })}
-							/>
-						</td>
-						<td class="px-3 py-1 text-right {tone(entry.amount)}">
-							{formatSigned(spread(entry))}
-						</td>
+						{#each COLUMNS as { key, input } (key)}
+							{#if input}<td class="px-1 py-1">{@render input(entry, field)}</td>{/if}
+						{/each}
+						<td class="truncate px-3 py-1 text-right {tone(entry.amount)}">{formatSigned(spread(entry))}</td>
 						<td class="px-1 py-1">
 							<button
 								type="button"
-								aria-label="Delete {name}"
+								aria-label="Delete {entry.party || entry.purpose || 'this entry'}"
 								class="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
 								onclick={() => removeEntries(new Set([entry.id]))}
 							>
@@ -145,7 +92,7 @@
 					</tr>
 				{:else}
 					<tr>
-						<td colspan="8" class="px-3 py-10 text-center text-muted">No entries yet.</td>
+						<td colspan="9" class="px-3 py-10 text-center text-muted">No entries yet.</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -160,9 +107,4 @@
 		Add row
 	</button>
 
-	<datalist id="categories">
-		{#each $categories as category (category)}
-			<option value={category}></option>
-		{/each}
-	</datalist>
 </main>

@@ -11,6 +11,17 @@ export interface ViewSettings {
 	share: boolean;
 }
 
+/** Column widths in px set by dragging a header edge, by column key. Unset columns use their default. */
+export const columnWidths = persistentAtom<Record<string, number>>('budget:columns', {}, {
+	encode: JSON.stringify,
+	decode: JSON.parse
+});
+
+export const setColumnWidth = (key: string, width: number | undefined) => {
+	const { [key]: _, ...rest } = columnWidths.get();
+	columnWidths.set(width === undefined ? rest : { ...rest, [key]: width });
+};
+
 /** How the overview is laid out, remembered between visits. */
 export const viewSettings = persistentAtom<ViewSettings>(
 	'budget:view',

@@ -1,12 +1,26 @@
 import { persistentAtom } from '@nanostores/persistent';
-import { computed } from 'nanostores';
 
 export const UNITS = ['day', 'week', 'month', 'year'] as const;
 export type Unit = (typeof UNITS)[number];
 
+/**
+ * What the rest of the household sees of an entry: everything, or only a
+ * total it is folded into (its own category, "Personal" or "Household").
+ */
+export const VISIBILITIES = {
+	shared: 'Everything',
+	category: 'Only its category total',
+	personal: 'Only a personal total',
+	household: 'Only a household total'
+} as const;
+export type Visibility = keyof typeof VISIBILITIES;
+
 /** One recurring money movement: `amount` moves every `every` `unit`s, on the schedule through `date`. */
 export interface Entry {
 	id: string;
+	/** The household member who added it. */
+	owner: string;
+	visibility: Visibility;
 	/** Who receives the money, or who pays it when the amount is income. */
 	party: string;
 	purpose: string;
@@ -19,16 +33,11 @@ export interface Entry {
 	category: string;
 }
 
+export type EntryFields = Partial<Omit<Entry, 'id'>>;
 export type Frequency = Pick<Entry, 'every' | 'unit'>;
 
 export const CURRENCY = 'EUR';
 export const UNCATEGORISED = 'Uncategorised';
-
-/** The whole budget, persisted to localStorage. */
-export const entries = persistentAtom<Entry[]>('budget:entries', [], {
-	encode: JSON.stringify,
-	decode: JSON.parse
-});
 
 /** Today as YYYY-MM-DD in local time. */
 export const today = () => {
@@ -36,8 +45,9 @@ export const today = () => {
 	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
-export const newEntry = (fields: Partial<Omit<Entry, 'id'>> = {}): Entry => ({
+export const newEntry = (fields: EntryFields & Pick<Entry, 'owner'>): Entry => ({
 	id: crypto.randomUUID(),
+	visibility: 'shared',
 	party: '',
 	purpose: '',
 	amount: 0,
@@ -48,19 +58,23 @@ export const newEntry = (fields: Partial<Omit<Entry, 'id'>> = {}): Entry => ({
 	...fields
 });
 
+/** Every entry of every household member, persisted to localStorage. */
+export const entries = persistentAtom<Entry[]>('budget:entries', [], {
+	encode: JSON.stringify,
+	// Entries saved before households existed have no owner or visibility yet.
+	decode: (raw) =>
+		(JSON.parse(raw) as Partial<Entry>[]).map((entry): Entry => ({ ...newEntry({ owner: '' }), ...entry }))
+});
+
 export const addEntries = (added: Entry[]) => entries.set([...entries.get(), ...added]);
 
-export const updateEntry = (id: string, fields: Partial<Omit<Entry, 'id'>>) =>
+export const updateEntry = (id: string, fields: EntryFields) =>
 	entries.set(entries.get().map((entry) => (entry.id === id ? { ...entry, ...fields } : entry)));
 
 export const removeEntries = (ids: ReadonlySet<string>) =>
 	entries.set(entries.get().filter((entry) => !ids.has(entry.id)));
 
 export const categoryOf = (entry: Entry) => entry.category.trim() || UNCATEGORISED;
-
-/** Every category in first-use order, so colours stay put as entries change. */
-export const categories = computed(entries, (list) => [...new Set(list.map((entry) => entry.category.trim()).filter(Boolean))]);
-
 /** Periods an amount can be spread over, in months. */
 export const PERIODS = {
 	day: 12 / 365.25,
@@ -103,8 +117,6 @@ export function totalsByCategory(list: readonly Entry[]) {
 	const sum = (totals: CategoryTotal[]) => totals.reduce((total, { amount }) => total + amount, 0);
 	return { income, spending, totalIn: sum(income), totalOut: sum(spending) };
 }
-
-export const totals = computed(entries, totalsByCategory);
 
 const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: CURRENCY });
 const compactMoney = new Intl.NumberFormat(undefined, {

@@ -3,11 +3,14 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
+	import { categories, ensureHousehold } from '#lib/household.js';
+	import MemberMenu from '#lib/MemberMenu.svelte';
 	import { exposeBudgetTools } from '#lib/webmcp.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
+	ensureHousehold();
 	$effect(exposeBudgetTools);
 
 	const links = [
@@ -21,8 +24,8 @@
 </svelte:head>
 
 <div class="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-8 sm:px-8">
-	<header class="flex items-center justify-between gap-4">
-		<span class="text-lg font-semibold tracking-tight">Budget</span>
+	<header class="flex flex-wrap items-center gap-3">
+		<span class="mr-auto text-lg font-semibold tracking-tight">Household budget</span>
 		<nav class="flex gap-1 rounded-lg bg-field p-1 text-sm">
 			{#each links as { href, label } (href)}
 				<a
@@ -34,7 +37,14 @@
 				</a>
 			{/each}
 		</nav>
+		<MemberMenu />
 	</header>
 
 	{@render children()}
 </div>
+
+<datalist id="categories">
+	{#each $categories as category (category)}
+		<option value={category}></option>
+	{/each}
+</datalist>
