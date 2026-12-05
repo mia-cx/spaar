@@ -61,11 +61,15 @@ const canonical = (value: unknown): string =>
 			: part
 	);
 
+/** Keys that would replace an object's prototype instead of setting a property; records from other devices may carry them. */
+const unsafe = (key: string) => key === '__proto__';
+
 function groupsOf(item: { id: string }, groups: Groups): Record<string, Record<string, unknown>> {
 	const split: Record<string, Record<string, unknown>> = {};
 	for (const [field, value] of Object.entries(item)) {
-		if (field === 'id' || value === undefined) continue;
-		(split[groups[field] ?? field] ??= {})[field] = value;
+		const group = Object.hasOwn(groups, field) ? groups[field] : field;
+		if (field === 'id' || value === undefined || unsafe(field) || unsafe(group)) continue;
+		(split[group] ??= {})[field] = value;
 	}
 	return split;
 }
@@ -113,7 +117,9 @@ export function merge(replica: Replica, incoming: Doc): Replica {
 	let changed = false;
 	const records = { ...replica.records };
 	for (const [id, groups] of Object.entries(incoming)) {
+		if (unsafe(id)) continue;
 		for (const [group, slot] of Object.entries(groups)) {
+			if (unsafe(group)) continue;
 			if (slot.stamp > clock) clock = slot.stamp;
 			if ((records[id]?.[group]?.stamp ?? '') >= slot.stamp) continue;
 			records[id] = { ...records[id], [group]: slot };
