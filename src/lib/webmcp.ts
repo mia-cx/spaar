@@ -6,6 +6,7 @@ import {
 	environment,
 	isDerived,
 	type Entry,
+	type Share,
 	type EntryFields,
 	entries,
 	newEntry,
@@ -86,6 +87,12 @@ const ENTRY_FIELDS = {
 			required: ['label', 'amount']
 		}
 	},
+	shares: {
+		type: 'object',
+		additionalProperties: { type: ['number', 'string'] },
+		description:
+			'Expense the owner pays in full and shares: member name to what they pay back per payment, a percentage like "37.5%" or an amount like 500. {} stops sharing.'
+	},
 	tax: {
 		type: 'string',
 		enum: TAX_KIND_KEYS,
@@ -108,14 +115,29 @@ interface FieldInput {
 	withheld?: number;
 	currency?: string;
 	account?: string;
+	shares?: Record<string, unknown>;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const round = (amount: number) => Math.round(amount * 100) / 100;
 
 /** Turns agent input into entry fields, or a message saying what to fix. */
-function readFields({ frequency, amount, date, visibility, tax, deductions, parts, currency, ...text }: FieldInput): EntryFields | string {
+function readFields({ frequency, amount, date, visibility, tax, deductions, parts, currency, shares, ...text }: FieldInput): EntryFields | string {
 	const fields: EntryFields = { ...text };
+	if (shares !== undefined) {
+		const read: Record<string, Share> = {};
+		for (const [name, given] of Object.entries(shares)) {
+			const member = findMember(name);
+			if (!member) return `shares: no household member named "${name}".`;
+			if (typeof given !== 'number' && typeof given !== 'string') return `shares: give ${name}'s share as a number or a percentage string.`;
+			const percent = typeof given === 'string' && given.trim().endsWith('%');
+			const value = Number(String(given).replace('%', '').trim());
+			if (!(value > 0)) return `shares: ${name}'s share must be a positive amount or percentage, like 500 or "37.5%".`;
+			read[member.id] = { value, unit: percent ? 'percent' : 'amount' };
+		}
+		if (amount !== undefined && amount > 0 && Object.keys(read).length) return 'shares apply to expenses only; use a negative amount.';
+		fields.shares = Object.keys(read).length ? read : undefined;
+	}
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
 		fields.amount = round(amount);
@@ -254,13 +276,18 @@ export function exposeBudgetTools(): () => void {
 					entries: list.flatMap((counted) => {
 						const entry = stored.get(counted.id);
 						if (!entry) return [];
-						const { every, unit, owner, ...fields } = entry;
+						const { every, unit, owner, shares, ...fields } = entry;
 						const gross = entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong';
 						return [
 							{
 								...fields,
 								owner: nameOf(owner),
 								frequency: describeFrequency({ every, unit }),
+								...(shares && {
+									shares: Object.fromEntries(
+										Object.entries(shares).map(([id, { value, unit }]) => [nameOf(id), unit === 'percent' ? `${value}%` : value])
+									)
+								}),
 								...(gross && { netPerPayment: { amount: round(counted.amount), currency } })
 							}
 						];

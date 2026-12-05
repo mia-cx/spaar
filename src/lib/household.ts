@@ -9,6 +9,8 @@ import {
 	entries,
 	moneySettings,
 	newEntry,
+	SHARE,
+	sharesOf,
 	spread,
 	totalsByCategory
 } from './budget';
@@ -33,6 +35,8 @@ export interface Member {
 const json = { encode: JSON.stringify, decode: JSON.parse };
 
 export const members = persistentAtom<Member[]>('budget:members', [], json);
+
+export const memberNames = computed(members, (list) => new Map(list.map((member) => [member.id, member.name])));
 
 /** The member using the app on this device. */
 export const me = persistentAtom<string>('budget:me', '');
@@ -165,8 +169,36 @@ export const missingCurrencies = computed([entries, defaultCurrency, euroFactors
 	...new Set(list.filter((entry) => !factors.has(entry.id)).map((entry) => entry.currency ?? source))
 ]);
 
-/** Entries in euros, the currency Dutch tax and benefit rules work in. */
-const euroEntries = computed([entries, euroFactors], (list, factors) =>
+/**
+ * The money a shared expense moves between members, in its own currency:
+ * per member, an expense paid to the owner and the same amount coming back
+ * to the owner as income. The owner keeps the expense in full. Members who
+ * no longer exist share nothing.
+ */
+export function shareEntries(entry: Entry, names: ReadonlyMap<string, string>): Entry[] {
+	const what = entry.purpose || entry.party || 'shared expense';
+	const owner = names.get(entry.owner) ?? 'Someone';
+	return sharesOf(entry)
+		.filter(([member]) => names.has(member))
+		.flatMap(([member, amount]) => {
+			const base = { ...entry, parts: undefined, shares: undefined, estimate: entry.estimate };
+			return [
+				{ ...base, id: `${SHARE}${entry.id}:${member}:pays`, owner: member, party: owner, purpose: `Share of ${what}`, amount: -amount },
+				{
+					...base,
+					id: `${SHARE}${entry.id}:${member}:repays`,
+					party: names.get(member)!,
+					purpose: `Share of ${what}`,
+					category: 'Contributions',
+					tax: 'untaxed' as const,
+					amount
+				}
+			];
+		});
+}
+
+/** Entries in euros, the currency Dutch tax and benefit rules work in, with the money shared expenses move. */
+const euroEntries = computed([entries, euroFactors, memberNames], (list, factors, names) =>
 	list.flatMap((entry) => {
 		const factor = factors.get(entry.id);
 		if (factor === undefined) return [];
@@ -178,7 +210,8 @@ const euroEntries = computed([entries, euroFactors], (list, factors) =>
 				deductions: scale(entry.deductions),
 				parts: scale(entry.parts),
 				withheld: entry.withheld === undefined ? undefined : entry.withheld * factor
-			}
+			},
+			...shareEntries(entry, names).map((share) => ({ ...share, amount: share.amount * factor }))
 		];
 	})
 );
@@ -244,7 +277,6 @@ export const categories = computed(visibleEntries, (list) => [
 	...new Set(list.filter((entry) => !isAggregate(entry)).map((entry) => entry.category.trim()).filter(Boolean))
 ]);
 
-export const memberNames = computed(members, (list) => new Map(list.map((member) => [member.id, member.name])));
 
 /** Makes `a` and `b` each other's toeslagpartner, or clears `a`'s partner when `b` is undefined. */
 export function setPartner(a: string, b: string | undefined) {

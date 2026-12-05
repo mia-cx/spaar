@@ -47,6 +47,12 @@ export interface Entry {
 	 * that grows takes from the rest before it raises the total; one that shrinks lowers the total.
 	 */
 	parts?: Line[];
+	/**
+	 * An expense the owner is charged in full and shares with other members, by member id: each
+	 * pays the owner back a percentage of every payment or a fixed amount per payment. The owner
+	 * keeps the whole expense and receives the shares as income.
+	 */
+	shares?: Record<string, Share>;
 	/** Tax withheld per payment as the payslip shows it, for gross income with tax withheld. Unset means the app calculates it. */
 	withheld?: number;
 	/** The amount is a typical figure the app filled in, until the owner changes or confirms it. */
@@ -86,13 +92,26 @@ export const lineTotal = (lines: readonly Line[] | undefined) => (lines ?? []).r
 export const deductionTotal = (entry: Pick<Entry, 'deductions'>) => lineTotal(entry.deductions);
 
 /** Rent itself, by purpose or category: its parts (service costs and the like) are not rent. */
-export const isRent = (entry: Entry) => entry.amount < 0 && /\b(rent|huur)\b/i.test(`${entry.purpose} ${entry.category}`) && !/service/i.test(entry.purpose);
+/** One member's part of a shared expense: a percentage of each payment, or a fixed amount per payment. */
+export interface Share {
+	value: number;
+	unit: 'percent' | 'amount';
+}
+
+/** Rent the member is charged themselves; a share paid back to whoever pays the rent is not rent. */
+export const isRent = (entry: Entry) =>
+	entry.amount < 0 &&
+	/\b(rent|huur)\b/i.test(`${entry.purpose} ${entry.category}`) &&
+	!/service/i.test(entry.purpose) &&
+	!entry.id.startsWith(SHARE);
 
 export type EntryFields = Partial<Omit<Entry, 'id'>>;
 export type Frequency = Pick<Entry, 'every' | 'unit'>;
 
 /** Id prefix of entries the app works out (tax, benefits, private totals) rather than stores; nobody edits them. */
 export const DERIVED = 'derived:';
+/** Id prefix of the calculated entries a shared expense creates. */
+export const SHARE = `${DERIVED}share:`;
 export const isDerived = (entry: Entry) => entry.id.startsWith(DERIVED);
 
 export const UNCATEGORISED = 'Uncategorised';
@@ -216,6 +235,15 @@ export const updateEntry = (id: string, fields: EntryFields) =>
 
 export const removeEntries = (ids: ReadonlySet<string>) =>
 	setEntries(entries.get().filter((entry) => !ids.has(entry.id)));
+
+/** What each member pays the owner back per payment, in the entry's currency; empty unless it is a shared expense. */
+export function sharesOf(entry: Pick<Entry, 'amount' | 'owner' | 'shares'>): [member: string, amount: number][] {
+	if (entry.amount >= 0) return [];
+	return Object.entries(entry.shares ?? {}).flatMap(([member, { value, unit }]): [string, number][] => {
+		const amount = unit === 'percent' ? (Math.abs(entry.amount) * value) / 100 : value;
+		return member !== entry.owner && amount > 0 ? [[member, amount]] : [];
+	});
+}
 
 export const categoryOf = (entry: Entry) => entry.category.trim() || UNCATEGORISED;
 /** Periods an amount can be spread over, in months. */

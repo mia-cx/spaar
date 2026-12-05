@@ -21,12 +21,14 @@
 		newEntry,
 		removeEntries,
 		removeLine,
+		sharesOf,
 		spread,
 		updateEntry,
 		updateLine
 	} from '#lib/budget.js';
 	import ColumnMenu from '#lib/ColumnMenu.svelte';
 	import ColumnResizer from '#lib/ColumnResizer.svelte';
+	import ShareDialog from '#lib/ShareDialog.svelte';
 	import * as fields from '#lib/EntryFields.svelte';
 	import { breakdownById, defaultCurrency, isAggregate, me, myEntries, netById, visibleEntries } from '#lib/household.js';
 	import { isWithheld } from '#lib/nl/income.js';
@@ -117,6 +119,9 @@
 		rowMenu?.querySelector('button')?.focus();
 	}
 
+	/** The expense whose Share with… dialog is open. */
+	let sharing = $state<string>();
+
 	function toggleEstimate(entry: Entry) {
 		updateEntry(entry.id, { estimate: !entry.estimate });
 		rowMenu?.hidePopover();
@@ -203,9 +208,14 @@
 
 {#snippet perMonth(entry: Entry, _field: string)}
 	{@const net = $netById.get(entry.id) ?? entry}
+	{@const shared = sharesOf(entry).reduce((sum, [, amount]) => sum + amount, 0)}
 	<span class="block truncate px-2 text-right {tone(entry.amount)}" title={withheld(entry) ? 'Net, calculated from gross' : undefined}>
 		{entry.estimate ? '≈ ' : ''}{formatSigned(spread(net))}
-		{#if withheld(entry)}<span class="block text-xs text-muted">net</span>{/if}
+		{#if withheld(entry)}
+			<span class="block text-xs text-muted">net</span>
+		{:else if shared}
+			<span class="block text-xs text-muted">yours {formatSigned(spread({ ...net, amount: (net.amount / entry.amount) * (entry.amount + shared) }))}</span>
+		{/if}
 	</span>
 {/snippet}
 
@@ -692,8 +702,30 @@
 					</svg>
 				{/if}
 			</button>
+			{#if menuEntry.amount < 0}
+				<button
+					type="button"
+					role="menuitem"
+					class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-field focus-visible:bg-field focus-visible:outline-none"
+					onclick={() => {
+						sharing = menuEntry.id;
+						rowMenu?.hidePopover();
+					}}
+				>
+					<svg viewBox="0 0 16 16" class="size-4 text-muted" aria-hidden="true">
+						<circle cx="5" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+						<circle cx="11" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="1.4" />
+						<path d="M1.5 13c.5-2 2-3 3.5-3s3 1 3.5 3M7.5 13c.5-2 2-3 3.5-3s3 1 3.5 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+					</svg>
+					<span class="mr-auto">{menuEntry.shares ? 'Shared with…' : 'Share with…'}</span>
+				</button>
+			{/if}
 		{/if}
 	</div>
+
+	{#if sharing}
+		<ShareDialog id={sharing} onclose={() => (sharing = undefined)} />
+	{/if}
 
 	{#if $lastRelated}
 		<div
