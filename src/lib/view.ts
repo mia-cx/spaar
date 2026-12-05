@@ -1,5 +1,6 @@
 import { persistentAtom } from '@nanostores/persistent';
 import type { Period } from './budget';
+import type { Arrangement } from './grouping';
 
 export type Mode = 'average' | 'calendar';
 
@@ -56,6 +57,20 @@ export function toggleColumn(key: string) {
 export function resetColumns() {
 	columnLayout.set({ order: [], hidden: [] });
 	columnWidths.set({});
+}
+
+/** How the entries table groups and sorts its rows, and which groups are folded shut (as "group:key"). */
+export const entriesView = persistentAtom<Arrangement & { collapsed: string[] }>(
+	'budget:entries-view',
+	{ group: 'none', sort: 'none', descending: false, collapsed: [] },
+	{ encode: JSON.stringify, decode: JSON.parse }
+);
+
+export const arrangeTable = (fields: Partial<Arrangement>) => entriesView.set({ ...entriesView.get(), ...fields });
+
+export function toggleGroup(id: string) {
+	const { collapsed, ...rest } = entriesView.get();
+	entriesView.set({ ...rest, collapsed: collapsed.includes(id) ? collapsed.filter((other) => other !== id) : [...collapsed, id] });
 }
 
 /** How the overview is laid out, remembered between visits. */

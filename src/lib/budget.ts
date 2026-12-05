@@ -145,6 +145,9 @@ export type Period = keyof typeof PERIODS;
 
 const MONTHS_PER_UNIT: Record<Unit, number> = { day: PERIODS.day, week: PERIODS.week, month: 1, year: 12 };
 
+/** How many months one repeat takes: 12 for yearly, about 0.23 for weekly. */
+export const monthsBetween = ({ every, unit }: Frequency) => every * MONTHS_PER_UNIT[unit];
+
 /** An entry's signed amount spread evenly over `period`: a yearly €120 is €10 per month. */
 export const spread = ({ amount, every, unit }: Entry, period: Period = 'month') =>
 	(amount / (every * MONTHS_PER_UNIT[unit])) * PERIODS[period];

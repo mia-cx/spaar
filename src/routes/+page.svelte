@@ -5,6 +5,7 @@
 		addEntries,
 		addLine,
 		type Entry,
+		type EntryFields,
 		formatSigned,
 		isRent,
 		type Line,
@@ -23,21 +24,37 @@
 	import { breakdownById, defaultCurrency, me, myEntries, netById } from '#lib/household.js';
 	import { isWithheld } from '#lib/nl/income.js';
 	import { addRelated, lastRelated, undoRelated } from '#lib/related.js';
-	import { arrange, columnLayout, columnWidths, moveColumn, setColumnWidth } from '#lib/view.js';
+	import { arrangeEntries, type EntryGroup, GROUPABLE, type GroupBy, hold, SORTABLE, type SortBy } from '#lib/grouping.js';
+	import { arrange, arrangeTable, columnLayout, columnWidths, entriesView, moveColumn, setColumnWidth, toggleGroup } from '#lib/view.js';
 	import { wheelDigits } from '#lib/wheelDigits.js';
 
-	async function addRow() {
-		const entry = newEntry({ owner: $me });
+	/** Adds an empty row, with `fields` when it belongs in a group, and puts the cursor in it. */
+	async function addRow(fields: EntryFields = {}, groupId?: string) {
+		const entry = newEntry({ ...fields, owner: $me });
 		addEntries([entry]);
+		if (groupId && $entriesView.collapsed.includes(groupId)) toggleGroup(groupId);
 		await tick();
 		document.querySelector<HTMLInputElement>(`[data-row="${entry.id}"] input`)?.focus();
 	}
 
-	/** Enter in the last row starts a new one, so a list can be typed without the mouse. */
-	function onRowKeydown(event: KeyboardEvent, entry: Entry) {
-		if (event.key !== 'Enter' || $myEntries.at(-1)?.id !== entry.id) return;
+	/** Enter in a group's last row starts a new one in that group, so a list can be typed without the mouse. */
+	function onRowKeydown(event: KeyboardEvent, entry: Entry, group: EntryGroup) {
+		if (event.key !== 'Enter' || group.entries.at(-1)?.id !== entry.id) return;
 		(event.target as HTMLElement).dispatchEvent(new Event('change', { bubbles: true }));
-		addRow();
+		addRow(group.fields);
+	}
+
+	/** An entry per month as the table shows it: gross income as its net. */
+	const perMonthOf = (entry: Entry) => spread($netById.get(entry.id) ?? entry);
+	const live = $derived(arrangeEntries($myEntries, $entriesView, perMonthOf));
+	/** The arrangement when focus entered the table: rows keep their place while being edited, and settle when focus leaves. */
+	let held = $state.raw<EntryGroup[]>();
+	const groups = $derived(held ? hold(live, held) : live);
+	const grouped = $derived($entriesView.group !== 'none');
+	const groupId = (group: EntryGroup) => `${$entriesView.group}:${group.key}`;
+
+	function release(event: FocusEvent) {
+		if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) held = undefined;
 	}
 
 	/** Gross income whose tax is withheld: the per-month column shows its net. */
@@ -86,6 +103,11 @@
 	const minWidth = $derived(visible.reduce((sum, column) => sum + widthOf(column), DELETE_WIDTH + TOGGLE_WIDTH));
 	/** Breakdown lines put their name in the stretching column and their amount under Amount. */
 	const labelKey = $derived(flexible ?? visible[0]?.key);
+
+	const groupOptions = $derived(COLUMNS.filter((column) => GROUPABLE.includes(column.key)));
+	const sortOptions = $derived(COLUMNS.filter((column) => SORTABLE.includes(column.key as SortBy)));
+	const select =
+		'rounded-md bg-field px-2 py-1.5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
 	let dragged = $state<string>();
 
@@ -211,6 +233,53 @@
 	</tr>
 {/snippet}
 
+<!--
+	A group's heading row: fold it open or shut, how many entries it holds, their total per month
+	under Per month, and a button that adds an entry already in the group.
+-->
+{#snippet groupHeader(group: EntryGroup, shut: boolean)}
+	{@const at = visible.findIndex((column) => column.key === 'perMonth')}
+	{@const total = group.entries.reduce((sum, entry) => sum + perMonthOf(entry), 0)}
+	<tr class="border-b border-line bg-field/50">
+		<th scope="rowgroup" colspan={1 + (at === -1 ? visible.length : at)} class="py-1 pl-1 text-left font-medium">
+			<span class="flex items-center gap-1">
+				<button
+					type="button"
+					aria-expanded={!shut}
+					class="flex items-center gap-2 rounded-md py-1 pr-2 text-ink hover:bg-field focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+					onclick={() => toggleGroup(groupId(group))}
+				>
+					<span class="grid size-7 place-items-center text-muted">
+						<svg viewBox="0 0 16 16" class="size-3.5 transition-transform {shut ? '' : 'rotate-90'}" aria-hidden="true">
+							<path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+						</svg>
+					</span>
+					{group.label}
+					<span class="rounded-full bg-field px-2 text-xs font-normal text-muted">{group.entries.length}</span>
+				</button>
+				{#if Object.keys(group.fields).length}
+					<button
+						type="button"
+						aria-label="Add entry to {group.label}"
+						title="Add entry"
+						class="grid size-7 place-items-center rounded-md text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+						onclick={() => addRow(group.fields, groupId(group))}
+					>
+						<svg viewBox="0 0 16 16" class="size-3.5" aria-hidden="true">
+							<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+						</svg>
+					</button>
+				{/if}
+			</span>
+		</th>
+		{#if at !== -1}
+			<td class="truncate px-3 text-right font-medium {tone(total)}">{formatSigned(total)}</td>
+			{#if visible.length - at - 1 > 0}<td colspan={visible.length - at - 1}></td>{/if}
+		{/if}
+		<td></td>
+	</tr>
+{/snippet}
+
 <!-- The row that adds a deduction or part to an open breakdown, its button in the stretching column. -->
 {#snippet addLineRow(entry: Entry, field: LineField, label: string)}
 	<tr class="border-b border-line bg-field/40">
@@ -233,13 +302,53 @@
 {/snippet}
 
 <main class="flex flex-col gap-3">
-	<div class="flex items-center justify-between gap-3">
+	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h1 class="text-sm font-medium text-muted">Your entries</h1>
-		<ColumnMenu columns={arranged} />
+		<div class="flex flex-wrap items-center gap-2 text-sm">
+			<label class="flex items-center gap-2 text-muted">
+				Group by
+				<select class={select} value={$entriesView.group} onchange={(e) => arrangeTable({ group: e.currentTarget.value as GroupBy })}>
+					<option value="none">Nothing</option>
+					<option value="direction">Income or spending</option>
+					{#each groupOptions as column (column.key)}
+						<option value={column.key}>{column.key === 'date' ? 'Month' : column.label}</option>
+					{/each}
+				</select>
+			</label>
+			<label class="flex items-center gap-2 text-muted">
+				Sort by
+				<select class={select} value={$entriesView.sort} onchange={(e) => arrangeTable({ sort: e.currentTarget.value as SortBy })}>
+					<option value="none">Order added</option>
+					{#each sortOptions as column (column.key)}
+						<option value={column.key}>{column.label}</option>
+					{/each}
+				</select>
+			</label>
+			{#if $entriesView.sort !== 'none'}
+				<button
+					type="button"
+					aria-label="Descending"
+					aria-pressed={$entriesView.descending}
+					title={$entriesView.descending ? 'High to low, Z to A' : 'Low to high, A to Z'}
+					class="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+					onclick={() => arrangeTable({ descending: !$entriesView.descending })}
+				>
+					<svg viewBox="0 0 16 16" class="size-4 transition-transform {$entriesView.descending ? 'rotate-180' : ''}" aria-hidden="true">
+						<path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+					</svg>
+				</button>
+			{/if}
+			<ColumnMenu columns={arranged} />
+		</div>
 	</div>
 
 	<div class="overflow-x-auto rounded-xl border border-line bg-surface">
-		<table class="tabular w-full table-fixed text-sm" style:min-width="{minWidth}px">
+		<table
+			class="tabular w-full table-fixed text-sm [&>tbody:last-child>tr:last-child]:border-0"
+			style:min-width="{minWidth}px"
+			onfocusin={() => (held ??= groups)}
+			onfocusout={release}
+		>
 			<colgroup>
 				<col style:width="{TOGGLE_WIDTH}px" />
 				{#each visible as column (column.key)}
@@ -277,14 +386,19 @@
 					<th><span class="sr-only">Delete</span></th>
 				</tr>
 			</thead>
-			<tbody>
-				{#each $myEntries as entry (entry.id)}
+			{#each groups as group (group.key)}
+				{@const shut = grouped && $entriesView.collapsed.includes(groupId(group))}
+				<tbody>
+				{#if grouped}
+					{@render groupHeader(group, shut)}
+				{/if}
+				{#each shut ? [] : group.entries as entry (entry.id)}
 					{@const split = $breakdownById.get(entry.id)}
 					{@const open = (Boolean(split) || entry.amount < 0) && expanded.has(entry.id)}
 					<tr
 						data-row={entry.id}
-						class="border-b border-line last:border-0"
-						onkeydown={(e) => onRowKeydown(e, entry)}
+						class="border-b border-line"
+						onkeydown={(e) => onRowKeydown(e, entry, group)}
 						onchange={() => addRelated(entry.id)}
 					>
 						<td class="pl-1">
@@ -342,19 +456,23 @@
 						{@render addLineRow(entry, 'parts', 'Add part')}
 						{@render line(entry, restOf(entry), isRent(entry) ? 'Bare rent (kale huur)' : 'Rest')}
 					{/if}
-				{:else}
+				{/each}
+				</tbody>
+			{/each}
+			{#if !$myEntries.length}
+				<tbody>
 					<tr>
 						<td colspan={visible.length + 2} class="px-3 py-10 text-center text-muted">No entries yet.</td>
 					</tr>
-				{/each}
-			</tbody>
+				</tbody>
+			{/if}
 		</table>
 	</div>
 
 	<button
 		type="button"
 		class="self-start rounded-md bg-ink px-4 py-2 text-sm font-medium text-page hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-page focus-visible:outline-none"
-		onclick={addRow}
+		onclick={() => addRow()}
 	>
 		Add row
 	</button>
