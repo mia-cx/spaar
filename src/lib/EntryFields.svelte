@@ -3,6 +3,7 @@
 	Every change saves immediately. Category inputs suggest from a <datalist id="categories">.
 -->
 <script module lang="ts">
+	import { wheelDigits } from './wheelDigits';
 	import { type Entry, TAX_KINDS, type TaxKind, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
 
 	export { amount, category, date, frequency, party, purpose, taxation, visibility };
@@ -48,10 +49,11 @@
 		<input
 			aria-label="Amount for {nameOf(entry)}{entry.estimate ? ', estimated' : ''}"
 			type="number"
+			{@attach wheelDigits}
 			step="0.01"
 			inputmode="decimal"
 			placeholder="-0.00"
-			class="{field} min-w-0 text-right {tone(entry.amount)} {entry.estimate ? 'italic' : ''}"
+			class="{field} min-w-0 text-right font-mono {tone(entry.amount)} {entry.estimate ? 'italic' : ''}"
 			value={entry.amount || ''}
 			onchange={(e) => updateEntry(entry.id, { amount: e.currentTarget.valueAsNumber || 0, estimate: false })}
 		/>
@@ -79,9 +81,10 @@
 		<input
 			aria-label="Repeat count for {nameOf(entry)}"
 			type="number"
+			{@attach wheelDigits}
 			min="1"
 			step="1"
-			class="{field.replace('w-full', 'w-14')} shrink-0 text-right"
+			class="{field.replace('w-full', 'w-14')} shrink-0 text-right font-mono"
 			value={entry.every}
 			onchange={(e) => updateEntry(entry.id, { every: Math.max(1, Math.round(e.currentTarget.valueAsNumber) || 1) })}
 		/>
