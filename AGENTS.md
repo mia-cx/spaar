@@ -7,3 +7,4 @@ The README and CONTRIBUTING.md carry the 0rwx AI:W disclosure.
 - The UI and the WebMCP tools (`src/lib/webmcp.ts`) write through the same functions. Entry inputs are shared snippets in `src/lib/EntryFields.svelte`.
 - Charts are hand-written SVG in `src/lib/charts/`, following the dataviz rules: thin marks, one axis, colours from `--color-series-*` tokens.
 - Import from `src/lib` with `#lib/<file>.js`.
+- Work is tracked as GitHub issues on mia-cx/household-budget; the peer-to-peer sync plan is PRD #1 with its slices as sub-issues.
