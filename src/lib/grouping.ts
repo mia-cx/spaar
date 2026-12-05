@@ -92,10 +92,16 @@ export const GROUPABLE: readonly string[] = Object.keys(GROUPINGS);
 export type SortBy = 'none' | 'party' | 'purpose' | 'amount' | 'tax' | 'every' | 'date' | 'category' | 'account' | 'visibility' | 'perMonth';
 export const SORTABLE: readonly SortBy[] = ['party', 'purpose', 'amount', 'tax', 'every', 'date', 'category', 'account', 'visibility', 'perMonth'];
 
+/** Groups in their natural order (A to Z, shortest repeat first, ...), reversed, or as the person dragged them. */
+export type GroupOrder = 'ascending' | 'descending' | 'custom';
+
 export interface Arrangement {
 	group: GroupBy;
 	sort: SortBy;
 	descending: boolean;
+	groupOrder: GroupOrder;
+	/** Group keys in the person's own order, per grouping; groups not listed follow in natural order. */
+	customGroups: Partial<Record<GroupBy, string[]>>;
 }
 
 /** The value an entry sorts by; empty text always sorts last. */
@@ -131,7 +137,11 @@ const compare = (a: string | number, b: string | number) =>
  * `list` in groups, each sorted. Ties keep the order entries were added in.
  * `perMonth` gives an entry's amount per month as the table shows it.
  */
-export function arrangeEntries(list: readonly Entry[], { group, sort, descending }: Arrangement, perMonth: (entry: Entry) => number): EntryGroup[] {
+export function arrangeEntries(
+	list: readonly Entry[],
+	{ group, sort, descending, groupOrder, customGroups }: Arrangement,
+	perMonth: (entry: Entry) => number
+): EntryGroup[] {
 	const added = new Map(list.map((entry, position) => [entry.id, position]));
 	const values = new Map(list.map((entry) => [entry.id, sortValue(entry, sort, perMonth)]));
 	const sorted = [...list].sort((a, b) => {
@@ -150,7 +160,15 @@ export function arrangeEntries(list: readonly Entry[], { group, sort, descending
 		if (!groups.has(key)) groups.set(key, { key, label: grouping.label(entry), entries: [], fields: grouping.fields(entry), rank: grouping.rank(entry) });
 	}
 	for (const entry of sorted) groups.get(grouping.key(entry))!.entries.push(entry);
-	return [...groups.values()].sort((a, b) => compare(a.rank, b.rank)).map(({ rank: _, ...rest }) => rest);
+	const custom = groupOrder === 'custom' ? (customGroups[group] ?? []) : [];
+	const place = (key: string) => (custom.includes(key) ? custom.indexOf(key) : custom.length);
+	return [...groups.values()]
+		.sort((a, b) => {
+			// Groups without a value (Uncategorised, No account) stay last unless placed by hand.
+			const empty = Number(a.rank === LAST) - Number(b.rank === LAST);
+			return place(a.key) - place(b.key) || empty || (groupOrder === 'descending' ? compare(b.rank, a.rank) : compare(a.rank, b.rank));
+		})
+		.map(({ rank: _, ...rest }) => rest);
 }
 
 /**

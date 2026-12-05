@@ -5,9 +5,12 @@
 		addEntries,
 		addLine,
 		type Entry,
+		describeFrequency,
 		type EntryFields,
 		formatSigned,
+		isDerived,
 		isRent,
+		VISIBILITIES,
 		type Line,
 		type LineField,
 		lineTotal,
@@ -21,11 +24,21 @@
 	import ColumnMenu from '#lib/ColumnMenu.svelte';
 	import ColumnResizer from '#lib/ColumnResizer.svelte';
 	import * as fields from '#lib/EntryFields.svelte';
-	import { breakdownById, defaultCurrency, me, myEntries, netById } from '#lib/household.js';
+	import { breakdownById, defaultCurrency, isAggregate, me, myEntries, netById, visibleEntries } from '#lib/household.js';
 	import { isWithheld } from '#lib/nl/income.js';
 	import { addRelated, lastRelated, undoRelated } from '#lib/related.js';
-	import { arrangeEntries, type EntryGroup, GROUPABLE, type GroupBy, hold, SORTABLE, type SortBy } from '#lib/grouping.js';
-	import { arrange, arrangeTable, columnLayout, columnWidths, entriesView, moveColumn, setColumnWidth, toggleGroup } from '#lib/view.js';
+	import { arrangeEntries, type EntryGroup, GROUPABLE, type GroupBy, type GroupOrder, hold, SORTABLE, type SortBy } from '#lib/grouping.js';
+	import {
+		arrange,
+		arrangeTable,
+		columnLayout,
+		columnWidths,
+		entriesView,
+		moveColumn,
+		moveGroup,
+		setColumnWidth,
+		toggleGroup
+	} from '#lib/view.js';
 	import { wheelDigits } from '#lib/wheelDigits.js';
 
 	/** Adds an empty row, with `fields` when it belongs in a group, and puts the cursor in it. */
@@ -39,14 +52,16 @@
 
 	/** Enter in a group's last row starts a new one in that group, so a list can be typed without the mouse. */
 	function onRowKeydown(event: KeyboardEvent, entry: Entry, group: EntryGroup) {
-		if (event.key !== 'Enter' || group.entries.at(-1)?.id !== entry.id) return;
+		if (event.key !== 'Enter' || group.entries.filter((other) => !isDerived(other)).at(-1)?.id !== entry.id) return;
 		(event.target as HTMLElement).dispatchEvent(new Event('change', { bubbles: true }));
 		addRow(group.fields);
 	}
 
 	/** An entry per month as the table shows it: gross income as its net. */
 	const perMonthOf = (entry: Entry) => spread($netById.get(entry.id) ?? entry);
-	const live = $derived(arrangeEntries($myEntries, $entriesView, perMonthOf));
+	/** What the app works out for the current member, like toeslagen and tax to set aside: shown read-only beside their entries. */
+	const calculated = $derived($visibleEntries.filter((entry) => isDerived(entry) && !isAggregate(entry) && entry.owner === $me));
+	const live = $derived(arrangeEntries([...$myEntries, ...calculated], $entriesView, perMonthOf));
 	/** The arrangement when focus entered the table: rows keep their place while being edited, and settle when focus leaves. */
 	let held = $state.raw<EntryGroup[]>();
 	const groups = $derived(held ? hold(live, held) : live);
@@ -56,6 +71,25 @@
 	function release(event: FocusEvent) {
 		if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) held = undefined;
 	}
+
+	/** Moves group `key` to place `to` among the groups shown; `focus` names the move button to keep focus on. */
+	async function shiftGroup(key: string, to: number, focus?: string) {
+		moveGroup(groups.map((group) => group.key), key, to);
+		held = undefined;
+		await tick();
+		if (focus) document.querySelector<HTMLElement>(`[data-group="${CSS.escape(key)}"] [data-move="${focus}"]`)?.focus();
+	}
+
+	let draggedGroup = $state<string>();
+
+	function dropGroup(event: DragEvent, key: string) {
+		if (!draggedGroup) return;
+		event.preventDefault();
+		if (draggedGroup !== key) shiftGroup(draggedGroup, groups.findIndex((group) => group.key === key));
+		draggedGroup = undefined;
+	}
+
+	const GROUP_ORDERS: Record<GroupOrder, string> = { ascending: 'Ascending', descending: 'Descending', custom: 'Your order' };
 
 	/** Gross income whose tax is withheld: the per-month column shows its net. */
 	const withheld = (entry: Entry) => entry.amount > 0 && isWithheld(entry);
@@ -233,6 +267,35 @@
 	</tr>
 {/snippet}
 
+<!-- A row the app calculated, like a toeslag: read-only, in the display currency. -->
+{#snippet calculatedRow(entry: Entry)}
+	{@const text: Record<string, string> = {
+		party: entry.party,
+		purpose: entry.purpose,
+		amount: formatSigned(entry.amount),
+		every: describeFrequency(entry),
+		date: new Date(`${entry.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+		category: entry.category,
+		account: entry.account ?? '',
+		visibility: VISIBILITIES[entry.visibility]
+	}}
+	<tr data-row={entry.id} class="border-b border-line">
+		<td></td>
+		{#each visible as column (column.key)}
+			<td class="px-1 py-1">
+				{#if column.key === 'perMonth'}
+					{@render perMonth(entry, field)}
+				{:else if column.key === 'tax'}
+					<span class="block px-2 py-1.5"><span class="rounded-full bg-field px-2 py-0.5 text-xs text-muted">Calculated</span></span>
+				{:else}
+					<span class="block truncate px-2 py-1.5 text-muted {column.end ? 'text-right font-mono' : ''}">{text[column.key]}</span>
+				{/if}
+			</td>
+		{/each}
+		<td></td>
+	</tr>
+{/snippet}
+
 <!--
 	A group's heading row: fold it open or shut, how many entries it holds, their total per month
 	under Per month, and a button that adds an entry already in the group.
@@ -240,9 +303,25 @@
 {#snippet groupHeader(group: EntryGroup, shut: boolean)}
 	{@const at = visible.findIndex((column) => column.key === 'perMonth')}
 	{@const total = group.entries.reduce((sum, entry) => sum + perMonthOf(entry), 0)}
-	<tr class="border-b border-line bg-field/50">
+	{@const place = groups.indexOf(group)}
+	<tr
+		data-group={group.key}
+		class="border-b border-line bg-field/50 {draggedGroup === group.key ? 'opacity-50' : ''}"
+		ondragover={(e) => draggedGroup && e.preventDefault()}
+		ondrop={(e) => dropGroup(e, group.key)}
+	>
 		<th scope="rowgroup" colspan={1 + (at === -1 ? visible.length : at)} class="py-1 pl-1 text-left font-medium">
-			<span class="flex items-center gap-1">
+			<span
+				class="flex cursor-grab items-center gap-1 active:cursor-grabbing"
+				draggable="true"
+				title="Drag to reorder groups"
+				role="presentation"
+				ondragstart={(e) => {
+					draggedGroup = group.key;
+					e.dataTransfer?.setData('text/plain', group.label);
+				}}
+				ondragend={() => (draggedGroup = undefined)}
+			>
 				<button
 					type="button"
 					aria-expanded={!shut}
@@ -269,6 +348,22 @@
 							<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
 						</svg>
 					</button>
+				{/if}
+				{#if $entriesView.groupOrder === 'custom'}
+					{#each [{ name: 'up', step: -1, path: 'M4 10l4-4 4 4' }, { name: 'down', step: 1, path: 'M4 6l4 4 4-4' }] as move (move.name)}
+						<button
+							type="button"
+							data-move={move.name}
+							aria-label="Move {group.label} {move.name}"
+							disabled={place + move.step < 0 || place + move.step >= groups.length}
+							class="grid size-7 place-items-center rounded-md text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-30 disabled:hover:bg-transparent"
+							onclick={() => shiftGroup(group.key, place + move.step, move.name)}
+						>
+							<svg viewBox="0 0 16 16" class="size-3.5" aria-hidden="true">
+								<path d={move.path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+							</svg>
+						</button>
+					{/each}
 				{/if}
 			</span>
 		</th>
@@ -315,6 +410,18 @@
 					{/each}
 				</select>
 			</label>
+			{#if grouped}
+				<select
+					aria-label="Order of groups"
+					class={select}
+					value={$entriesView.groupOrder}
+					onchange={(e) => arrangeTable({ groupOrder: e.currentTarget.value as GroupOrder })}
+				>
+					{#each Object.entries(GROUP_ORDERS) as [value, label] (value)}
+						<option {value}>{label}</option>
+					{/each}
+				</select>
+			{/if}
 			<label class="flex items-center gap-2 text-muted">
 				Sort by
 				<select class={select} value={$entriesView.sort} onchange={(e) => arrangeTable({ sort: e.currentTarget.value as SortBy })}>
@@ -393,6 +500,9 @@
 					{@render groupHeader(group, shut)}
 				{/if}
 				{#each shut ? [] : group.entries as entry (entry.id)}
+					{#if isDerived(entry)}
+						{@render calculatedRow(entry)}
+					{:else}
 					{@const split = $breakdownById.get(entry.id)}
 					{@const open = (Boolean(split) || entry.amount < 0) && expanded.has(entry.id)}
 					<tr
@@ -455,6 +565,7 @@
 						{/each}
 						{@render addLineRow(entry, 'parts', 'Add part')}
 						{@render line(entry, restOf(entry), isRent(entry) ? 'Bare rent (kale huur)' : 'Rest')}
+					{/if}
 					{/if}
 				{/each}
 				</tbody>

@@ -60,13 +60,28 @@ export function resetColumns() {
 }
 
 /** How the entries table groups and sorts its rows, and which groups are folded shut (as "group:key"). */
-export const entriesView = persistentAtom<Arrangement & { collapsed: string[] }>(
-	'budget:entries-view',
-	{ group: 'none', sort: 'none', descending: false, collapsed: [] },
-	{ encode: JSON.stringify, decode: JSON.parse }
-);
+const ENTRIES_VIEW: Arrangement & { collapsed: string[] } = {
+	group: 'none',
+	sort: 'none',
+	descending: false,
+	groupOrder: 'ascending',
+	customGroups: {},
+	collapsed: []
+};
+export const entriesView = persistentAtom<typeof ENTRIES_VIEW>('budget:entries-view', ENTRIES_VIEW, {
+	encode: JSON.stringify,
+	decode: (text) => ({ ...ENTRIES_VIEW, ...JSON.parse(text) })
+});
 
 export const arrangeTable = (fields: Partial<Arrangement>) => entriesView.set({ ...entriesView.get(), ...fields });
+
+/** Moves group `key` to `index` within `keys`, the groups as shown, and keeps that order for this grouping. */
+export function moveGroup(keys: readonly string[], key: string, index: number) {
+	const order = keys.filter((other) => other !== key);
+	order.splice(Math.max(0, Math.min(index, order.length)), 0, key);
+	const view = entriesView.get();
+	entriesView.set({ ...view, groupOrder: 'custom', customGroups: { ...view.customGroups, [view.group]: order } });
+}
 
 export function toggleGroup(id: string) {
 	const { collapsed, ...rest } = entriesView.get();

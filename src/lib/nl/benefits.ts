@@ -118,6 +118,11 @@ export function huurtoeslag({
 }
 
 
+const BENEFIT = `${DERIVED}benefit:`;
+
+/** True for a toeslag the app calculated. */
+export const isBenefit = (entry: Entry) => entry.id.startsWith(BENEFIT);
+
 const benefitEntry = (owner: string, purpose: string, monthly: number, year: number): Entry => ({
 	...newEntry({
 		owner,
@@ -129,7 +134,7 @@ const benefitEntry = (owner: string, purpose: string, monthly: number, year: num
 		tax: 'untaxed',
 		date: `${year}-01-20`
 	}),
-	id: `${DERIVED}benefit:${purpose}:${owner}`
+	id: `${BENEFIT}${purpose}:${owner}`
 });
 
 /**

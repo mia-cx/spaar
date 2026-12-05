@@ -3,6 +3,7 @@
 	import { tick } from 'svelte';
 	import {
 		addMember,
+		budgetEntries,
 		defaultCurrency,
 		householdSettings,
 		lock,
@@ -20,6 +21,8 @@
 	import { backupFileName, backupOf, download, isEncrypted, readBackup, restore } from './backup';
 	import PinForm, { importedMessage, type PinTask } from './PinForm.svelte';
 	import { currencies } from './rates';
+	import { formatMoney } from './budget';
+	import { isBenefit } from './nl/benefits';
 
 	let menu = $state<HTMLElement>();
 	let dialog = $state<HTMLDialogElement>();
@@ -27,6 +30,7 @@
 	let task = $state<PinTask>();
 
 	const current = $derived($members.find((member) => member.id === $me));
+	const benefits = $derived($budgetEntries.filter(isBenefit));
 
 	/** Opens the PIN dialog once its form exists, so showModal focuses the form's autofocus field. */
 	async function ask(next: PinTask) {
@@ -188,6 +192,17 @@
 			/>
 			Calculate toeslagen
 		</label>
+		{#if $householdSettings.benefits}
+			<ul class="flex flex-col gap-0.5 pb-1 pl-8 pr-2 text-muted">
+				{#each benefits as benefit (benefit.id)}
+					<li class="flex justify-between gap-2">
+						{benefit.purpose} <span class="tabular">{formatMoney(benefit.amount)} a month</span>
+					</li>
+				{:else}
+					<li>None at this income and rent</li>
+				{/each}
+			</ul>
+		{/if}
 		<label class="flex items-center justify-between gap-2 px-2 pt-2 pb-1">
 			Household currency
 			<select
