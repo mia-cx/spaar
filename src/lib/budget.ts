@@ -43,8 +43,8 @@ export interface Entry {
 	deductions?: Line[];
 	/**
 	 * Parts of an expense's total, per payment, like service costs billed with the rent. The rest of
-	 * the total is the expense itself (for rent: the bare rent). Changing a part through the line
-	 * helpers changes the total; the rest stays.
+	 * the total is the expense itself (for rent: the bare rent). Through the line helpers, a part
+	 * that grows takes from the rest before it raises the total; one that shrinks lowers the total.
 	 */
 	parts?: Line[];
 	/** Tax withheld per payment as the payslip shows it, for gross income with tax withheld. Unset means the app calculates it. */
@@ -309,15 +309,20 @@ const cents = (amount: number) => Math.round(amount * 100) / 100;
 
 /**
  * Replaces an entry's deductions or parts. Deductions come off a gross wage
- * that stays as it is. Parts add up with the rest to an expense's total, so
- * the rest stays and the total follows: removing service costs lowers the rent.
+ * that stays as it is. Parts and the rest add up to an expense's total: a
+ * part that grows takes from the rest until it is used up and only then
+ * raises the total; a part that shrinks or goes lowers the total and leaves
+ * the rest as it was.
  */
 function setLines(entryId: string, field: LineField, lines: Line[]) {
 	const entry = entries.get().find((candidate) => candidate.id === entryId);
 	if (!entry) return;
 	if (field === 'deductions') return updateEntry(entryId, { deductions: lines });
-	const rest = Math.abs(entry.amount) - lineTotal(entry.parts);
-	updateEntry(entryId, { parts: lines, amount: -cents(rest + lineTotal(lines)) });
+	const total = Math.abs(entry.amount);
+	const before = lineTotal(entry.parts);
+	const after = lineTotal(lines);
+	const next = after >= before ? Math.max(total, after) : total - (before - after);
+	updateEntry(entryId, { parts: lines, amount: -cents(next) });
 }
 
 /** Adds an empty line to an entry's deductions or parts and returns its id. */
