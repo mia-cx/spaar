@@ -106,13 +106,17 @@ export function restore(backup: Backup, owner: string): number {
 	return incoming.length;
 }
 
-/** Saves `content` as a file through the browser's download. */
-export function download(name: string, content: unknown) {
-	const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' }));
+/** Saves `file` through the browser's download. */
+export function saveFile(name: string, file: Blob) {
+	const url = URL.createObjectURL(file);
 	const link = Object.assign(document.createElement('a'), { href: url, download: name });
 	link.click();
 	URL.revokeObjectURL(url);
 }
+
+/** Saves `content` as a JSON file. */
+export const download = (name: string, content: unknown) =>
+	saveFile(name, new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' }));
 
 /** A dated file name for `name`'s export, like household-budget-mia-2026-12-05-encrypted.json. */
 export const backupFileName = (name: string, encrypted = false) =>

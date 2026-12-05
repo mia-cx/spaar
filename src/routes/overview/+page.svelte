@@ -25,6 +25,17 @@
 	import { type Mode, viewSettings } from '#lib/view.js';
 	import RateTrend from '#lib/charts/RateTrend.svelte';
 	import { currencies, loadedRates, RATE_MODES, type RateMode } from '#lib/rates.js';
+	import { exportWorkbook } from '#lib/workbook.js';
+
+	let exporting = $state(false);
+	async function exportExcel() {
+		exporting = true;
+		try {
+			await exportWorkbook();
+		} finally {
+			exporting = false;
+		}
+	}
 
 	const PERIOD_LABELS: Record<Period, string> = { day: 'Day', week: 'Week', month: 'Month', quarter: 'Quarter', year: 'Year' };
 	const ALL_PERIODS = Object.keys(PERIODS) as Period[];
@@ -251,6 +262,14 @@
 					</select>
 				</label>
 			{/if}
+			<button
+				type="button"
+				class="rounded-md bg-field px-3 py-1.5 text-ink hover:bg-line focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-60"
+				disabled={exporting}
+				onclick={exportExcel}
+			>
+				{exporting ? 'Exporting…' : 'Export to Excel'}
+			</button>
 		</div>
 
 		<!-- Amounts format in the display currency outside Svelte's tracking, so a currency change redraws everything below. -->
