@@ -1,6 +1,6 @@
 name: Release
 
-# Every push to main deploys to staging and opens or updates the Changesets release pull
+# Every push to main deploys to staging.spaar.maal.is and opens or updates the Changesets release pull
 # request. Merging that pull request versions the app and deploys it to production.
 #
 # There is no workflow-wide concurrency: GitHub replaces a pending run in a group with the newest
@@ -133,8 +133,8 @@ jobs:
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
         with:
           version-script: pnpm release:version
-          commit-message: 'chore(release): version household-budget'
-          pr-title: 'chore(release): version household-budget'
+          commit-message: 'chore(release): version spaar'
+          pr-title: 'chore(release): version spaar'
           pr-base-branch: main
           create-github-releases: false
           push-git-tags: false

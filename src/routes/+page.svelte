@@ -203,7 +203,7 @@
 </script>
 
 <svelte:head>
-	<title>Entries · Household budget</title>
+	<title>Entries · Spaar</title>
 </svelte:head>
 
 {#snippet perMonth(entry: Entry, _field: string)}

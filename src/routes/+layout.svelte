@@ -34,7 +34,7 @@
 <!-- The entries table uses the full window width; other pages keep a reading width. -->
 <div class="mx-auto flex flex-col gap-8 px-4 py-8 sm:px-8 {page.url.pathname === resolve('/') ? '' : 'max-w-6xl'}">
 	<header class="flex flex-wrap items-center gap-3">
-		<span class="mr-auto text-lg font-semibold tracking-tight">Household budget</span>
+		<span class="mr-auto text-lg font-semibold tracking-tight">Spaar</span>
 		{#if !$locked}
 			<EnvironmentSwitch />
 			<nav class="flex gap-1 rounded-lg bg-field p-1 text-sm">

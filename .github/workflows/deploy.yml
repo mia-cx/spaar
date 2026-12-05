@@ -40,6 +40,7 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
     environment:
       name: ${{ inputs.environment }}
+      url: ${{ inputs.environment == 'production' && 'https://spaar.maal.is' || 'https://staging.spaar.maal.is' }}
     env:
       # Organisation-wide, so every repository deploys to the same account. The API token is
       # scoped to the Wrangler step that needs it, away from installs, tests and the build.
@@ -112,4 +113,4 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
         run: |
           version="$(node -p "require('./package.json').version")"
-          pnpm exec wrangler deploy --env "$ENVIRONMENT" --message "household-budget $version at ${SHA:0:7}"
+          pnpm exec wrangler deploy --env "$ENVIRONMENT" --message "spaar $version at ${SHA:0:7}"

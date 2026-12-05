@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isReleaseMerge, releaseValidated } from './release-merge.mjs';
 
 const sha = 'a'.repeat(40);
-const repository = 'mia-cx/household-budget';
+const repository = 'mia-cx/spaar';
 const release = {
 	merged_at: '2026-10-29T00:00:00Z',
 	merge_commit_sha: sha,

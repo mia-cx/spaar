@@ -290,7 +290,7 @@ export async function householdWorkbook(input: WorkbookInput): Promise<Workbook>
 	return book;
 }
 
-/** Downloads the workbook as the current member sees the household, as household-budget-2026-12-05.xlsx. */
+/** Downloads the workbook as the current member sees the household, as spaar-2026-12-05.xlsx. */
 export async function exportWorkbook() {
 	const book = await householdWorkbook({
 		visible: visibleEntries.get(),
@@ -301,5 +301,5 @@ export async function exportWorkbook() {
 		sourceCurrency: defaultCurrency.get()
 	});
 	const file = new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-	saveFile(`household-budget-${new Date().toISOString().slice(0, 10)}.xlsx`, file);
+	saveFile(`spaar-${new Date().toISOString().slice(0, 10)}.xlsx`, file);
 }
