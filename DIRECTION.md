@@ -4,7 +4,7 @@
 
 **Heading**: combined household budgeting and bookkeeping for small businesses. Mia's sole proprietorship should fit in once it earns: business revenue, costs and VAT kept apart from the household, its profit flowing into the owner's tax, and money moving between the business and the household. Planned around the recurring-entry model first; actual transactions (bank import) come with bookkeeping. WebMCP tools let a browser agent seed and analyse the budget. Real per-person privacy needs accounts and sync (likely WorkOS + D1, as in Maal), not yet started.
 
-**State** (2026-12-05): members on one device with optional PINs, per-entry visibility, full-width entries table with resizable, reorderable and hideable columns, related entries added as estimates, a tax kind per income entry, overview with averaged (multi-period) and by-date views, edit dialog, five charts, five WebMCP tools. Dutch tax tables, zorgtoeslag and huurtoeslag await the research in `docs/research/`. Local only, no deploy.
+**State** (2026-12-05): members on one device with optional PINs, per-entry visibility, full-width entries table with resizable, reorderable and hideable columns, related entries added as estimates, a tax kind per income entry, overview with averaged (multi-period) and by-date views, edit dialog, five charts, five WebMCP tools. Dutch income tax (2026 official, 2027 expected), Zvw on self-filed income, zorgtoeslag and huurtoeslag, tested against the examples in `docs/research/`. Local only, no deploy.
 
 **Decisions**
 - State is nanostores persistent atoms in localStorage, not Dexie: a budget is hundreds of rows at most, and plain arrays keep every view a pure function of them.
@@ -13,7 +13,8 @@
 - Private entries reach other members only as totals per member and label (own category, Personal or Household), spread over every day so neither amounts nor dates of single payments leak into any view or chart.
 - Members edit their own and all shared entries; only the owner changes visibility. New entries are only created on the Entries page.
 - Member PINs follow Maal: a casual UI lock with a salted PBKDF2 verifier, not encryption. Switching to a member with a PIN asks for it; agents cannot add entries for another PIN-protected member.
-- Tax is worked out per member on their whole yearly box 1 income, as the final assessment would. Withheld income (wage, benefit) shows as its net share; self-filed income stays gross and adds a monthly "Tax to set aside" entry; net-entered income is grossed up only to estimate the toetsingsinkomen for benefits.
+- Tax is worked out per member on their whole yearly box 1 income, as the final assessment would. Withheld income (wage, benefit, Wajong) shows as its net share of the tax on it alone, like payroll withholds; self-filed income stays gross and adds a monthly "Tax to set aside" for the extra tax it causes on assessment plus the Zvw contribution; net-entered income is grossed up only to estimate the toetsingsinkomen for toeslagen.
+- The eenmanszaak tax set-aside cannot be a flat percentage (about 4% of profit at €20k, 13% at €40k, 34% at €100k in 2026), so business profit will run through the same yearly model; see docs/research/nl-other-income.md.
 - Calculated entries (tax set-asides, benefits, private totals) are derived on every read, never stored, and cannot be edited.
 - Related entries are added once per source entry, marked as estimates until the owner changes or keeps the amount.
 - Client-only SvelteKit with adapter-static.
