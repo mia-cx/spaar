@@ -53,6 +53,10 @@ const ENTRY_FIELDS = {
 		description:
 			'What other members see: "shared" everything (default); private as a total in its "category", a "personal" total, or a "household" total.'
 	},
+	deduction: {
+		type: 'number',
+		description: 'Wage, benefit or Wajong with tax withheld: amount per payment taken off before tax, like a pension contribution.'
+	},
 	tax: {
 		type: 'string',
 		enum: TAX_KIND_KEYS,
@@ -70,6 +74,7 @@ interface FieldInput {
 	category?: string;
 	visibility?: string;
 	tax?: string;
+	deduction?: number;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -83,6 +88,7 @@ function readFields({ frequency, amount, date, visibility, tax, ...text }: Field
 		fields.amount = round(amount);
 		fields.estimate = false;
 	}
+	if (fields.deduction !== undefined && !(fields.deduction >= 0)) return 'deduction must be zero or more.';
 	if (tax !== undefined) {
 		if (!TAX_KIND_KEYS.includes(tax as TaxKind)) return `tax must be one of ${TAX_KIND_KEYS.join(', ')}.`;
 		if (amount !== undefined && amount < 0) return 'tax applies to income only; use a positive amount.';

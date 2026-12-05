@@ -34,8 +34,9 @@
 	const COLUMNS = [
 		{ key: 'party', label: 'To / from', width: 180, cell: fields.party },
 		{ key: 'purpose', label: 'Purpose', width: 200, cell: fields.purpose },
-		{ key: 'amount', label: 'Amount', width: 150, cell: fields.amount, end: true },
+		{ key: 'amount', label: 'Amount', width: 170, cell: fields.amount, end: true },
 		{ key: 'tax', label: 'Tax', width: 200, cell: fields.taxation },
+		{ key: 'beforeTax', label: 'Before tax', width: 130, cell: fields.beforeTax, end: true },
 		{ key: 'every', label: 'Every', width: 170, cell: fields.frequency },
 		{ key: 'date', label: 'Date', width: 150, cell: fields.date },
 		{ key: 'category', label: 'Category', width: 150, cell: fields.category },

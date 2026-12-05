@@ -33,6 +33,8 @@ export interface Entry {
 	category: string;
 	/** How income is taxed; unset means net. See TAX_KINDS. */
 	tax?: TaxKind;
+	/** Taken off a gross wage or benefit before tax, per payment: pension contribution, ANW-hiaat. Lowers taxable income and the net. */
+	deduction?: number;
 	/** The amount is a typical figure the app filled in, until the owner changes or confirms it. */
 	estimate?: boolean;
 	/** Related entries were added for this one, so they are not added again. */

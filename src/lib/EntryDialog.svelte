@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { entries, formatSigned, removeEntries, spread } from './budget';
 	import * as fields from './EntryFields.svelte';
-	import { me, memberNames } from './household';
+	import { me, memberNames, netById } from './household';
 
 	let { id = $bindable() }: { id: string | undefined } = $props();
 
@@ -52,11 +52,15 @@
 				{#if entry.amount > 0}
 					<span class="text-muted">Tax</span>
 					{@render fields.taxation(entry, field)}
+					{#if entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong'}
+						<span class="text-muted">Before tax</span>
+						{@render fields.beforeTax(entry, field)}
+					{/if}
 				{/if}
 				<span class="text-muted">Others see</span>
 				{@render fields.visibility(entry, field, !isMine)}
 				<span class="text-muted">Per month</span>
-				<span class="tabular px-2 font-medium">{formatSigned(spread(entry))}</span>
+				<span class="tabular px-2 font-medium">{formatSigned(spread($netById.get(entry.id) ?? entry))}</span>
 			</div>
 			<div class="flex justify-between gap-2 pt-2">
 				<button

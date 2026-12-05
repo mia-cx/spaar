@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Entry, newEntry } from '../budget';
 import { huurtoeslag, zorgtoeslag } from './benefits';
-import { incomeByMember } from './income';
+import { incomeByMember, withNet } from './income';
 import { incomeTax } from './tax';
 
 // Expected values come from docs/research/nl-tax-and-toeslagen.md.
@@ -54,5 +54,15 @@ describe('income kinds in one household', () => {
 	it('C1: wage, Wajong and nanny work together', () => {
 		const income = incomeByMember([entry('wage', 12_000), entry('wajong', 8_000), entry('self', 3_000)], 2026).get('mum')!;
 		expect(income.withheldTax + income.selfTax).toBeCloseTo(2_392.88, -0.3);
+	});
+});
+
+describe('deductions before tax', () => {
+	// Proves: a pension contribution lowers taxable income and is not paid out: €37,000 gross minus €1,000
+	// pension is taxed like example 1's €36,000 (tax 4,657.75), so €31,342.25 reaches the bank (±€1).
+	it('nets a wage after its pension contribution', () => {
+		const wage = newEntry({ owner: 'me', tax: 'wage', amount: 37_000, deduction: 1_000, every: 1, unit: 'year', date: '2026-01-25' });
+		const [paid] = withNet([wage], 2026);
+		expect(paid.amount).toBeCloseTo(31_342.25, -0.3);
 	});
 });

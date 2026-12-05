@@ -3,7 +3,7 @@ import { grossUp, incomeTax, zvwContribution } from './tax';
 
 /** A member's yearly box 1 picture, from their income entries. Sources: docs/research/nl-other-income.md. */
 export interface MemberIncome {
-	/** Yearly gross per tax kind; `net` holds income entered after tax. */
+	/** Yearly taxable income per tax kind (gross minus deductions before tax); `net` holds income entered after tax. */
 	byKind: Record<Exclude<TaxKind, 'untaxed'>, number>;
 	/** Tax on the income the employer or UWV withholds from: wages, benefits and Wajong on their own. */
 	withheldTax: number;
@@ -16,6 +16,12 @@ export interface MemberIncome {
 	assessable: number;
 }
 
+const isWithheld = (entry: Entry) => entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong';
+
+/** Yearly taxable income of an entry: deductions before tax (pension) only apply to withheld income. */
+const taxable = (entry: Entry) =>
+	spread({ ...entry, amount: entry.amount - (isWithheld(entry) ? (entry.deduction ?? 0) : 0) }, 'year');
+
 const emptyKinds = (): MemberIncome['byKind'] => ({ net: 0, wage: 0, benefit: 0, wajong: 0, self: 0 });
 
 /** Every member's yearly income and tax, by member id. */
@@ -24,7 +30,7 @@ export function incomeByMember(list: readonly Entry[], year: number): Map<string
 	for (const entry of list) {
 		if (entry.amount <= 0 || entry.tax === 'untaxed') continue;
 		const sum = kinds.get(entry.owner) ?? emptyKinds();
-		sum[entry.tax ?? 'net'] += spread(entry, 'year');
+		sum[entry.tax ?? 'net'] += taxable(entry);
 		kinds.set(entry.owner, sum);
 	}
 	return new Map(
@@ -44,18 +50,19 @@ export function incomeByMember(list: readonly Entry[], year: number): Map<string
 
 /**
  * The entries as the budget counts them. Withheld income (wage, benefit,
- * Wajong) becomes its net share of the tax on it. Self-filed income stays
+ * Wajong) becomes what is paid out: minus its deductions before tax, minus
+ * its share of the tax on it. Self-filed income stays
  * gross, and its owner gets a monthly "Tax to set aside" entry for what it
  * adds on assessment, as visible as the income it is for.
  */
 export function withNet(list: readonly Entry[], year: number): Entry[] {
 	const incomes = incomeByMember(list, year);
-	const isWithheld = (entry: Entry) => entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong';
 	const netted = list.map((entry) => {
 		const income = incomes.get(entry.owner);
 		if (!income || entry.amount <= 0 || !isWithheld(entry)) return entry;
 		const { wage, benefit, wajong } = income.byKind;
-		return { ...entry, amount: entry.amount * (1 - income.withheldTax / (wage + benefit + wajong)) };
+		const afterDeduction = entry.amount - (entry.deduction ?? 0);
+		return { ...entry, amount: afterDeduction * (1 - income.withheldTax / (wage + benefit + wajong)) };
 	});
 	const setAside = [...incomes]
 		.filter(([, income]) => income.selfTax > 0)
