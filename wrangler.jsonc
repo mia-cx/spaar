@@ -1,0 +1,23 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	// The app is client-only: Cloudflare serves the static build, and every path the build
+	// lacks falls back to index.html so the client router takes over.
+	"name": "spaar-local",
+	"compatibility_date": "2026-11-01",
+	"assets": {
+		"directory": "build",
+		"not_found_handling": "single-page-application"
+	},
+	"workers_dev": true,
+	"preview_urls": false,
+	"env": {
+		"staging": {
+			"name": "spaar-staging",
+			"routes": [{ "pattern": "staging.spaar.maal.is", "custom_domain": true }]
+		},
+		"production": {
+			"name": "spaar",
+			"routes": [{ "pattern": "spaar.maal.is", "custom_domain": true }]
+		}
+	}
+}

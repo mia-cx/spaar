@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	plugins: [
@@ -15,5 +15,7 @@ export default defineConfig({
 
 			adapter: adapter({ fallback: '200.html' })
 		})
-	]
+	],
+	// The release tooling under .github has its own node:test suite (pnpm test:release).
+	test: { include: ['src/**/*.test.ts'] }
 });

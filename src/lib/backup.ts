@@ -5,6 +5,7 @@
  */
 import { currentEntries, type Entry, newEntry, type Projection, projectionFor, setProjectionFor } from './budget';
 
+/** Kept from before the app was called Spaar, so earlier exports still import. */
 export const BACKUP_FORMAT = 'household-budget-backup';
 const VERSION = 1;
 /** Deliberately slow: each guess at a short PIN costs about a second, which is all that protects a file of a 4-digit PIN. */
@@ -82,10 +83,10 @@ export function readBackup(text: string): Backup | EncryptedBackup | string {
 	try {
 		parsed = JSON.parse(text);
 	} catch {
-		return 'This file is not JSON. Choose a file exported from Household budget.';
+		return 'This file is not JSON. Choose a file exported from Spaar.';
 	}
 	if (typeof parsed !== 'object' || parsed === null || (parsed as Backup).format !== BACKUP_FORMAT)
-		return 'This file is not a Household budget export.';
+		return 'This file is not a Spaar export.';
 	if ((parsed as Backup).version > VERSION) return 'This export is from a newer version of the app. Update the app, then import again.';
 	return parsed as Backup | EncryptedBackup;
 }
@@ -135,6 +136,6 @@ export function saveFile(name: string, file: Blob) {
 export const download = (name: string, content: unknown) =>
 	saveFile(name, new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' }));
 
-/** A dated file name for `name`'s export, like household-budget-mia-2026-12-05-encrypted.json. */
+/** A dated file name for `name`'s export, like spaar-mia-2026-12-05-encrypted.json. */
 export const backupFileName = (name: string, encrypted = false) =>
-	`household-budget-${(name || 'me').toLowerCase().replace(/\W+/g, '-')}-${new Date().toISOString().slice(0, 10)}${encrypted ? '-encrypted' : ''}.json`;
+	`spaar-${(name || 'me').toLowerCase().replace(/\W+/g, '-')}-${new Date().toISOString().slice(0, 10)}${encrypted ? '-encrypted' : ''}.json`;

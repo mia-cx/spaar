@@ -156,7 +156,7 @@
 </script>
 
 <svelte:head>
-	<title>Overview · Household budget</title>
+	<title>Overview · Spaar</title>
 </svelte:head>
 
 {#snippet amountCells(monthly: number, whole: number, signed = false)}

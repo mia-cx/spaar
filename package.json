@@ -1,8 +1,12 @@
 {
-	"name": "2026-12-05-i-would-like-to-build-794520d1",
+	"name": "spaar",
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
+	"packageManager": "pnpm@11.25.0",
+	"engines": {
+		"node": ">=24.0.0"
+	},
 	"imports": {
 		"#lib/*": "./src/lib/*"
 	},
@@ -13,9 +17,14 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"test": "vitest run"
+		"test": "vitest run",
+		"validate": "pnpm check && pnpm test && pnpm build",
+		"changeset": "changeset",
+		"release:version": "changeset version",
+		"test:release": "node --test .github/scripts/*.test.mjs"
 	},
 	"devDependencies": {
+		"@changesets/cli": "^3.1.0",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
@@ -26,7 +35,8 @@
 		"typescript": "^6.0.3",
 		"vite": "^8.3.8",
 		"vitest": "^5.1.2",
-		"webmcp-types": "^0.2.1"
+		"webmcp-types": "^0.2.1",
+		"wrangler": "^4.171.0"
 	},
 	"dependencies": {
 		"@nanostores/persistent": "^1.3.5",

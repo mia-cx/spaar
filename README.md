@@ -1,4 +1,4 @@
-# Household budget
+# Spaar
 
 <a href="https://0rwx.com">
   <picture>
@@ -7,7 +7,7 @@
   </picture>
 </a>
 
-A household budget: each member types in their own income and expenses, then everyone reads the combined budget by category, period and date. Everything stays in this browser.
+Spaar is a household budget, at [spaar.maal.is](https://spaar.maal.is): each member types in their own income and expenses, then everyone reads the combined budget by category, period and date. Everything stays in this browser.
 
 - **Members**: switch between people from the menu at the top right. Anyone can set a 4–8 digit PIN; switching to them then asks for it, and Lock puts the app behind it. The Entries page lists the entries of the person using the app; new entries always start there.
 - **Entries** (`/`): one row per recurring payment or income. The sign beside each amount switches between money out (−, red) and money in (+, green); typing - or + in the amount does the same. The date is any day it is paid; the schedule repeats from there. "Others see" keeps an entry private: other members see it only inside its category total, a "Personal" total or a "Household" total, spread evenly over the year. Drag a column header's edge to resize it; double-click the edge to reset.
