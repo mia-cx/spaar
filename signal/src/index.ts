@@ -2,7 +2,9 @@
  * Signaling for Spaar's peer-to-peer sync. Devices of one household meet in a room named after a
  * hash of their household key, so this server never learns the key. It relays the messages that
  * set up a direct WebRTC connection (offers, answers, ICE candidates) and tells devices who else
- * is present. Budget data never passes through it: once connected, devices talk directly.
+ * is present. Devices that can't connect directly send each other their data through it instead,
+ * encrypted end to end with a key derived from the household key, so it only ever forwards
+ * ciphertext it can't read.
  *
  * A device connects with `GET /rooms/<room>?peer=<session id>` as a WebSocket. It then receives
  * `{type: 'peers', peers}` with everyone already present, `{type: 'join', peer}` and
@@ -15,8 +17,8 @@ import { DurableObject } from 'cloudflare:workers';
 
 const ROOM = /^[0-9a-f]{64}$/;
 const PEER = /^[0-9a-f-]{36}$/;
-/** Session descriptions run to a few kilobytes; anything far larger isn't signaling. */
-const MAX_MESSAGE = 64 * 1024;
+/** Room for a whole relayed budget; Durable Object WebSocket messages may be up to 32 MiB. */
+const MAX_MESSAGE = 4 * 1024 * 1024;
 
 export default {
 	async fetch(request, env) {

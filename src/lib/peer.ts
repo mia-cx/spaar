@@ -1,19 +1,26 @@
 /**
- * Direct connections between a household's devices. Every device that joins connects to every
- * other one present (a full mesh), over WebRTC data channels, which are encrypted end to end.
- * The signaling server only introduces devices; a peer counts as connected once it has proved it
- * holds the household key over that very connection (see `prove` in pairing.ts).
+ * Connections between a household's devices. Every device that joins connects to every other one
+ * present (a full mesh), directly over WebRTC data channels, which are encrypted end to end. A peer
+ * counts as connected once it has proved it holds the household key over that very connection
+ * (see `prove` in pairing.ts).
+ *
+ * When two devices can't connect directly (a browser without WebRTC, one that blocks direct
+ * connections, or a network that does), they talk through the signaling server instead, each
+ * message sealed with a key derived from the household key, so the server forwards ciphertext only.
+ * A relayed peer moves to a direct connection as soon as one opens.
  *
  * Use: `join(key)` while the app runs (returns the function that leaves), read `peers` for who is
  * connected, `send` or `broadcast` a JSON-serialisable message, and `onMessage` to receive them.
+ * Callers don't need to know whether a peer is direct or relayed.
  */
 import { atom } from 'nanostores';
-import { newNonce, prove, roomOf, verify } from './pairing';
+import { newNonce, prove, relayKey, roomOf, route, seal, unseal, verify } from './pairing';
 
-/** A connected device: its id for this session and what kind of device it is. */
+/** A connected device: its id for this session, what kind of device it is, and how it is reached. */
 export interface Peer {
 	id: string;
 	label: string;
+	via: 'direct' | 'relay';
 }
 
 /** Devices connected right now, each proven to hold the household key. */
@@ -26,6 +33,8 @@ const SIGNAL_URL: string =
 	import.meta.env.VITE_SIGNAL_URL ?? (import.meta.env.DEV ? 'ws://localhost:8787' : 'wss://signal.spaar.maal.is');
 const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const RECONNECT_MS = 3_000;
+/** How long a direct connection gets to open before the devices fall back to the relay. */
+const DIRECT_GRACE_MS = 8_000;
 
 /** This device for this session. A device id that lasts comes with sync. */
 const self = crypto.randomUUID();
@@ -44,14 +53,29 @@ interface Link {
 	channel?: RTCDataChannel;
 	/** The challenge this device sent the peer. */
 	nonce: string;
-	peer?: Peer;
+	/** Set once the peer proved the household key over this connection. */
+	trusted: boolean;
 }
+/** Direct connections, by peer id. */
 const links = new Map<string, Link>();
+/** Peers proven over the relay, by id. */
+const relayed = new Set<string>();
+const labels = new Map<string, string>();
+/** Seals and sends a message through the relay while this device is in a household. */
+let relaySend: ((to: string, message: Wire) => void) | undefined;
 
-/** Sends `body` to one connected device. */
+const isDirect = (id: string) => links.get(id)?.trusted === true;
+
+function publish() {
+	const ids = new Set([...[...links.keys()].filter(isDirect), ...relayed]);
+	peers.set([...ids].map((id) => ({ id, label: labels.get(id) ?? 'Device', via: isDirect(id) ? 'direct' : 'relay' })));
+}
+
+/** Sends `body` to one connected device, directly when it can, through the relay otherwise. */
 export function send(to: string, body: unknown) {
-	const link = links.get(to);
-	if (link?.peer && link.channel?.readyState === 'open') link.channel.send(JSON.stringify({ type: 'data', body }));
+	const channel = links.get(to)?.channel;
+	if (isDirect(to) && channel?.readyState === 'open') channel.send(JSON.stringify({ type: 'data', body }));
+	else if (relayed.has(to)) relaySend?.(to, { type: 'data', body });
 }
 
 /** Sends `body` to every connected device. */
@@ -77,58 +101,101 @@ type Signal =
 	| { type: 'peers'; peers: string[] }
 	| { type: 'join' | 'leave'; peer: string }
 	| { type: 'offer' | 'answer'; from: string; description: RTCSessionDescriptionInit }
-	| { type: 'ice'; from: string; candidate: RTCIceCandidateInit };
+	| { type: 'ice'; from: string; candidate: RTCIceCandidateInit }
+	| { type: 'relay'; from: string; box: string };
 
-type Handshake =
-	| { type: 'hello'; nonce: string; label: string }
+/** What devices say to each other, over a data channel or sealed inside a relay message. */
+type Wire =
+	| { type: 'hello'; label: string; nonce?: string }
 	| { type: 'proof'; proof: string }
 	| { type: 'data'; body: unknown };
 
 /** Joins the household with this key: connects to every device present and to each that arrives later. Returns the function that leaves. */
 export function join(key: string): () => void {
+	const canDirect = typeof RTCPeerConnection !== 'undefined';
+	const sealing = relayKey(key);
+	const timers = new Set<ReturnType<typeof setTimeout>>();
 	let socket: WebSocket | undefined;
 	let left = false;
-	let retry: ReturnType<typeof setTimeout> | undefined;
 	// Signals are handled one at a time, so an ICE candidate never overtakes the offer it belongs to.
 	let queue = Promise.resolve();
 
 	const signal = (to: string, message: object) => {
 		if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ to, ...message }));
 	};
+	relaySend = (to, message) =>
+		void sealing.then((relay) => seal(relay, message, route(self, to))).then((box) => signal(to, { type: 'relay', box }));
+	const helloByRelay = (to: string) => relaySend?.(to, { type: 'hello', label: deviceLabel() });
+
+	/** Falls back to the relay for `id` unless a direct connection opens in time. */
+	function fallBack(id: string) {
+		const timer = setTimeout(
+			() => {
+				timers.delete(timer);
+				if (!isDirect(id) && !relayed.has(id)) helloByRelay(id);
+			},
+			canDirect ? DIRECT_GRACE_MS : 0
+		);
+		timers.add(timer);
+	}
 
 	function drop(id: string, link = links.get(id)) {
 		if (!link || links.get(id) !== link) return;
 		links.delete(id);
 		link.channel?.close();
 		link.connection.close();
-		peers.set(peers.get().filter((peer) => peer.id !== id));
+		publish();
 	}
 
-	async function onHandshake(id: string, link: Link, message: Handshake) {
-		if (message.type === 'hello') {
-			link.peer = { id, label: message.label };
+	function forget(id: string) {
+		drop(id);
+		relayed.delete(id);
+		labels.delete(id);
+		publish();
+	}
+
+	async function onDirect(id: string, link: Link, message: Wire) {
+		if (message.type === 'hello' && message.nonce) {
+			labels.set(id, message.label);
 			link.channel?.send(JSON.stringify({ type: 'proof', proof: await prove(key, message.nonce, fingerprints(link.connection)) }));
 		} else if (message.type === 'proof') {
-			if (!link.peer || !(await verify(key, link.nonce, fingerprints(link.connection), message.proof))) return drop(id, link);
-			peers.set([...peers.get().filter((peer) => peer.id !== id), link.peer]);
-		} else if (message.type === 'data' && peers.get().some((peer) => peer.id === id)) {
+			if (!(await verify(key, link.nonce, fingerprints(link.connection), message.proof))) return drop(id, link);
+			link.trusted = true;
+			publish();
+		} else if (message.type === 'data' && link.trusted) {
 			for (const listener of listeners) listener(id, message.body);
+		}
+	}
+
+	/** Sealing already proves the household key: only its holders can produce a box that opens. */
+	async function onRelay(from: string, box: string) {
+		const message = (await unseal(await sealing, box, route(from, self))) as Wire | undefined;
+		if (message?.type === 'hello') {
+			labels.set(from, message.label);
+			const fresh = !relayed.has(from);
+			relayed.add(from);
+			publish();
+			if (fresh) helloByRelay(from);
+		} else if (message?.type === 'data' && relayed.has(from)) {
+			for (const listener of listeners) listener(from, message.body);
 		}
 	}
 
 	function connect(id: string, offer: boolean): Link {
 		drop(id);
 		const connection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-		const link: Link = { connection, nonce: newNonce() };
+		const link: Link = { connection, nonce: newNonce(), trusted: false };
 		links.set(id, link);
 		connection.onicecandidate = ({ candidate }) => candidate && signal(id, { type: 'ice', candidate });
 		connection.onconnectionstatechange = () => {
-			if (connection.connectionState === 'failed' || connection.connectionState === 'closed') drop(id, link);
+			if (connection.connectionState !== 'failed') return;
+			drop(id, link);
+			fallBack(id);
 		};
 		const use = (channel: RTCDataChannel) => {
 			link.channel = channel;
 			channel.onopen = () => channel.send(JSON.stringify({ type: 'hello', nonce: link.nonce, label: deviceLabel() }));
-			channel.onmessage = ({ data }) => void onHandshake(id, link, JSON.parse(data) as Handshake);
+			channel.onmessage = ({ data }) => void onDirect(id, link, JSON.parse(data) as Wire);
 			channel.onclose = () => drop(id, link);
 		};
 		if (offer) {
@@ -143,12 +210,20 @@ export function join(key: string): () => void {
 
 	async function onSignal(message: Signal) {
 		switch (message.type) {
-			// The device that arrives calls everyone present; the others wait for its offer.
+			// The device that arrives calls everyone present; the others wait for its offer. Both
+			// sides fall back to the relay if no direct connection opens.
 			case 'peers':
-				return message.peers.forEach((id) => connect(id, true));
+				for (const id of message.peers) {
+					if (canDirect) connect(id, true);
+					fallBack(id);
+				}
+				return;
+			case 'join':
+				return fallBack(message.peer);
 			case 'leave':
-				return drop(message.peer);
+				return forget(message.peer);
 			case 'offer': {
+				if (!canDirect) return;
 				const { connection } = connect(message.from, false);
 				await connection.setRemoteDescription(message.description);
 				await connection.setLocalDescription();
@@ -158,28 +233,38 @@ export function join(key: string): () => void {
 				return links.get(message.from)?.connection.setRemoteDescription(message.description);
 			case 'ice':
 				return links.get(message.from)?.connection.addIceCandidate(message.candidate);
+			case 'relay':
+				return onRelay(message.from, message.box);
 		}
 	}
 
 	async function open() {
 		signaling.set('connecting');
-		socket = new WebSocket(`${SIGNAL_URL}/rooms/${await roomOf(key)}?peer=${self}`);
+		const room = await roomOf(key);
+		if (left) return;
+		socket = new WebSocket(`${SIGNAL_URL}/rooms/${room}?peer=${self}`);
 		socket.onopen = () => signaling.set('on');
 		socket.onmessage = ({ data }) => {
 			queue = queue.then(() => onSignal(JSON.parse(data) as Signal)).catch((error) => console.warn('Sync: a signal failed', error));
 		};
 		socket.onclose = () => {
 			signaling.set('off');
-			if (!left) retry = setTimeout(open, RECONNECT_MS);
+			// Relayed peers are unreachable without the server; direct ones stay connected.
+			relayed.clear();
+			publish();
+			if (!left) timers.add(setTimeout(open, RECONNECT_MS));
 		};
 	}
 
 	void open();
 	return () => {
 		left = true;
-		clearTimeout(retry);
+		timers.forEach(clearTimeout);
 		socket?.close();
 		for (const id of [...links.keys()]) drop(id);
+		relayed.clear();
+		relaySend = undefined;
+		publish();
 		signaling.set('off');
 	};
 }
