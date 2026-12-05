@@ -59,4 +59,11 @@ describe('hold', () => {
 		]);
 		expect(after[1].entries[0].category).toBe('Food');
 	});
+
+	it('moves groups when their order changes while rows are held', () => {
+		const list = [entry('Rent', -1000, 'Housing'), entry('Bread', -3, 'Food')];
+		const before = arrangeEntries(list, view({ group: 'category' }), perMonth);
+		const after = hold(arrangeEntries(list, view({ group: 'category', groupOrder: 'descending' }), perMonth), before);
+		expect(after.map((group) => group.label)).toEqual(['Housing', 'Food']);
+	});
 });

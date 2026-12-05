@@ -172,9 +172,10 @@ export function arrangeEntries(
 }
 
 /**
- * The groups and order of `held`, an earlier arrangement, with each entry's
- * current values: a row stays put while someone edits it. Entries `held`
- * lacks join the group they belong to now.
+ * The rows of `held`, an earlier arrangement, in their groups and order, with
+ * each entry's current values: a row stays put while someone edits it.
+ * Entries `held` lacks join the group they belong to now. Groups themselves
+ * follow `live`'s order.
  */
 export function hold(live: readonly EntryGroup[], held: readonly EntryGroup[]): EntryGroup[] {
 	const current = new Map(live.flatMap((group) => group.entries.map((entry) => [entry.id, entry])));
@@ -194,5 +195,14 @@ export function hold(live: readonly EntryGroup[], held: readonly EntryGroup[]): 
 			if (!target) groups.push((target = { ...group, entries: [] }));
 			target.entries.push(entry);
 		}
-	return groups.filter((group) => group.entries.length);
+	// Groups follow the current group order; one that only `held` still has stays after its held neighbour.
+	const liveIndex = new Map(live.map((group, position) => [group.key, position]));
+	let previous = -1;
+	const place = new Map(
+		groups.map((group) => {
+			previous = liveIndex.get(group.key) ?? previous + 0.001;
+			return [group.key, previous];
+		})
+	);
+	return groups.filter((group) => group.entries.length).sort((a, b) => place.get(a.key)! - place.get(b.key)!);
 }
