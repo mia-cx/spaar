@@ -94,6 +94,30 @@
 
 	let draggedGroup = $state<string>();
 
+	/** The row menu: right-click a row, or press the menu key in it. Text fields keep the browser's own menu, as does Shift+right-click. */
+	let rowMenu = $state<HTMLElement>();
+	let menuAt = $state<{ id: string; x: number; y: number }>();
+	const menuEntry = $derived(menuAt && $myEntries.find((entry) => entry.id === menuAt!.id));
+	const MENU_WIDTH = 224;
+
+	async function openMenu(event: MouseEvent, entry: Entry) {
+		const target = event.target as HTMLElement;
+		if (event.shiftKey || target.matches('input:not([type=number]), textarea')) return;
+		event.preventDefault();
+		// The menu key fires without a pointer position; open below the focused field instead.
+		const box = target.getBoundingClientRect();
+		const [x, y] = event.clientX || event.clientY ? [event.clientX, event.clientY] : [box.left, box.bottom];
+		menuAt = { id: entry.id, x: Math.min(x, innerWidth - MENU_WIDTH - 8), y };
+		await tick();
+		rowMenu?.showPopover();
+		rowMenu?.querySelector('button')?.focus();
+	}
+
+	function toggleEstimate(entry: Entry) {
+		updateEntry(entry.id, { estimate: !entry.estimate });
+		rowMenu?.hidePopover();
+	}
+
 	function dropGroup(event: DragEvent, key: string) {
 		if (!draggedGroup) return;
 		event.preventDefault();
@@ -527,6 +551,7 @@
 						class="border-b border-line"
 						onkeydown={(e) => onRowKeydown(e, entry, group)}
 						onchange={() => addRelated(entry.id)}
+						oncontextmenu={(e) => openMenu(e, entry)}
 					>
 						<td class="pl-1">
 							{#if split || entry.amount < 0}
@@ -626,6 +651,37 @@
 	>
 		Add row
 	</button>
+
+	<div
+		bind:this={rowMenu}
+		popover
+		role="menu"
+		aria-label="Entry"
+		class="fixed m-0 rounded-xl border border-line bg-surface p-1 text-sm text-ink shadow-xl"
+		style:inset="auto"
+		style:left="{menuAt?.x ?? 0}px"
+		style:top="{menuAt?.y ?? 0}px"
+		style:width="{MENU_WIDTH}px"
+		ontoggle={(e) => e.newState === 'closed' && (menuAt = undefined)}
+	>
+		{#if menuEntry}
+			<button
+				type="button"
+				role="menuitemcheckbox"
+				aria-checked={Boolean(menuEntry.estimate)}
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-field focus-visible:bg-field focus-visible:outline-none"
+				onclick={() => toggleEstimate(menuEntry)}
+			>
+				<span class="w-4 text-center text-muted" aria-hidden="true">≈</span>
+				<span class="mr-auto">Estimate</span>
+				{#if menuEntry.estimate}
+					<svg viewBox="0 0 16 16" class="size-4 text-accent" aria-hidden="true">
+						<path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+					</svg>
+				{/if}
+			</button>
+		{/if}
+	</div>
 
 	{#if $lastRelated}
 		<div
