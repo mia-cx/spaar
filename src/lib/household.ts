@@ -183,12 +183,12 @@ export function shareEntries(entry: Entry, names: ReadonlyMap<string, string>): 
 		.flatMap(([member, amount]) => {
 			const base = { ...entry, parts: undefined, shares: undefined, estimate: entry.estimate };
 			return [
-				{ ...base, id: `${SHARE}${entry.id}:${member}:pays`, owner: member, party: owner, purpose: `Share of ${what}`, amount: -amount },
+				{ ...base, id: `${SHARE}${entry.id}:${member}:pays`, owner: member, party: owner, purpose: `Share of ${what} to ${owner}`, amount: -amount },
 				{
 					...base,
 					id: `${SHARE}${entry.id}:${member}:repays`,
 					party: names.get(member)!,
-					purpose: `Share of ${what}`,
+					purpose: `Share of ${what} from ${names.get(member)}`,
 					category: 'Contributions',
 					tax: 'untaxed' as const,
 					amount
