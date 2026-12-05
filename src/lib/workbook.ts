@@ -188,7 +188,10 @@ function householdSheet(sheet: Worksheet, list: readonly Entry[], people: readon
 	const spending = section('Spending', 'spending');
 	sheet.getRow(row).values = [
 		'Left over',
-		...people.map((_, index) => ({ formula: `${col(index + 1)}${income}-${col(index + 1)}${spending}` })),
+		...people.map((member, index) => {
+			const own = byMember.get(member.id)!;
+			return { formula: `${col(index + 1)}${income}-${col(index + 1)}${spending}`, result: own.totalIn - own.totalOut };
+		}),
 		{ formula: `${monthCol}${income}-${monthCol}${spending}`, result: totals.totalIn - totals.totalOut },
 		{ formula: `${monthCol}${row}*12`, result: (totals.totalIn - totals.totalOut) * 12 }
 	];
