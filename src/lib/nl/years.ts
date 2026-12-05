@@ -1,6 +1,6 @@
 /**
  * Dutch box 1 parameters per year. Sources and status per number:
- * docs/research/nl-tax-and-toeslagen.md (section 2).
+ * docs/research/nl-tax-and-toeslagen.md (section 2) and docs/research/nl-other-income.md.
  * 2026 is official; 2027 is the Belastingdienst's expected set, pending the
  * Eerste Kamer vote on Belastingplan 2027.
  */
@@ -13,6 +13,10 @@ export interface TaxYear {
 	generalCredit: { max: number; steps: Step[] };
 	/** Arbeidskorting as steps over employment income. */
 	labourCredit: Step[];
+	/** Jonggehandicaptenkorting: a flat credit for Wajong recipients. */
+	youngDisabledCredit: number;
+	/** Inkomensafhankelijke bijdrage Zvw paid by people taxed by assessment: rate, up to a yearly income cap. */
+	zvw: { rate: number; cap: number };
 }
 
 export const TAX_YEARS: Record<number, TaxYear> = {
@@ -29,7 +33,9 @@ export const TAX_YEARS: Record<number, TaxYear> = {
 			{ from: 25_845, rate: 0.0195 },
 			{ from: 45_592, rate: -0.0651 },
 			{ from: 132_920, rate: 0 }
-		]
+		],
+		youngDisabledCredit: 923,
+		zvw: { rate: 0.0485, cap: 79_409 }
 	},
 	2027: {
 		brackets: [
@@ -44,6 +50,8 @@ export const TAX_YEARS: Record<number, TaxYear> = {
 			{ from: 26_865, rate: 0.01869 },
 			{ from: 47_784, rate: -0.0651 },
 			{ from: 136_740, rate: 0 }
-		]
+		],
+		youngDisabledCredit: 935,
+		zvw: { rate: 0.0502, cap: 82_543 }
 	}
 };

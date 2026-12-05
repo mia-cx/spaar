@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { type Entry, newEntry } from '../budget';
 import { huurtoeslag, zorgtoeslag } from './benefits';
+import { incomeByMember } from './income';
 import { incomeTax } from './tax';
 
 // Expected values come from docs/research/nl-tax-and-toeslagen.md.
@@ -30,5 +32,27 @@ describe('Dutch tax and benefits', () => {
 		{ rent: 710, size: 1, income: 29_000, youth: false, monthly: 307, why: 'Marina, 69: single above the income point' }
 	])('huurtoeslag for $why', ({ rent, size, income, youth, monthly }) => {
 		expect(huurtoeslag({ rent, size, income, youth, year: 2026 })).toBe(monthly);
+	});
+});
+
+describe('income kinds in one household', () => {
+	const entry = (tax: Entry['tax'], yearly: number, owner = 'mum'): Entry =>
+		newEntry({ owner, tax, amount: yearly, every: 1, unit: 'year', date: '2026-05-01' });
+
+	// Proves: tax for several income kinds matches docs/research/nl-other-income.md examples (2026, ±€1).
+	it.each([
+		{ entries: [entry('self', 15_600)], withheld: 0, self: 1_095.42, why: 'N1: nanny alone, tax 338.82 + Zvw 756.60' },
+		{ entries: [entry('wage', 24_000), entry('self', 15_600)], withheld: 737.07, self: 6_137.38, why: 'N2: nanny on top of a wage' },
+		{ entries: [entry('wajong', 22_301.57)], withheld: 3_934.81, self: 0, why: 'W1: Wajong 75% with the young disabled credit' }
+	])('$why', ({ entries, withheld, self }) => {
+		const income = incomeByMember(entries, 2026).get('mum')!;
+		expect(income.withheldTax).toBeCloseTo(withheld, -0.3);
+		expect(income.selfTax).toBeCloseTo(self, -0.3);
+	});
+
+	// Proves: wage, Wajong and self-filed work in one person owe the combined total of example C1 (tax 2,247.38 + Zvw 145.50).
+	it('C1: wage, Wajong and nanny work together', () => {
+		const income = incomeByMember([entry('wage', 12_000), entry('wajong', 8_000), entry('self', 3_000)], 2026).get('mum')!;
+		expect(income.withheldTax + income.selfTax).toBeCloseTo(2_392.88, -0.3);
 	});
 });

@@ -57,7 +57,7 @@ const ENTRY_FIELDS = {
 		type: 'string',
 		enum: TAX_KIND_KEYS,
 		description:
-			'Income only, Dutch tax: "net" already taxed (default); "wage" or "benefit" gross with tax withheld; "self" gross, earner pays the tax; "untaxed" e.g. child benefit.'
+			'Income only, Dutch tax: "net" already taxed (default); "wage", "benefit" or "wajong" gross with tax withheld; "self" gross, earner files and pays tax and Zvw (e.g. nanny); "untaxed" e.g. child benefit.'
 	}
 } as const;
 

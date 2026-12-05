@@ -32,16 +32,27 @@ export function taxYear(year: number): TaxYear & { year: number } {
 }
 
 /**
- * Box 1 tax and national insurance on `gross`, minus the general tax credit
- * and the labour tax credit over `labour` (the part earned by working), never
- * below zero.
+ * Box 1 tax and national insurance on `gross`, minus the general tax credit,
+ * the labour tax credit over `labour` (the part earned by working: wages,
+ * self-filed work, profit) and, for Wajong recipients, the young disabled
+ * persons' credit. Never below zero.
  */
-export function incomeTax(gross: number, labour: number, year: number): number {
+export function incomeTax(gross: number, labour: number, year: number, wajong = false): number {
 	const params = taxYear(year);
 	const tax = piecewise(gross, params.brackets);
 	const generalCredit = Math.max(0, piecewise(gross, params.generalCredit.steps, params.generalCredit.max));
 	const labourCredit = Math.max(0, piecewise(labour, params.labourCredit));
-	return Math.max(0, tax - generalCredit - labourCredit);
+	return Math.max(0, tax - generalCredit - labourCredit - (wajong ? params.youngDisabledCredit : 0));
+}
+
+/**
+ * The income-based Zvw contribution someone pays by assessment on `assessed`
+ * income (self-filed work, profit). Income whose Zvw the employer or UWV
+ * already covers (`covered`) uses up the yearly cap first.
+ */
+export function zvwContribution(assessed: number, covered: number, year: number): number {
+	const { zvw } = taxYear(year);
+	return zvw.rate * Math.max(0, Math.min(assessed, zvw.cap - covered));
 }
 
 /**

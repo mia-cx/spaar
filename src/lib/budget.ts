@@ -42,8 +42,8 @@ export interface Entry {
 /**
  * How an income entry is taxed (Dutch box 1):
  * - net: paid after tax, like most payslips; nothing to calculate.
- * - wage / benefit: gross, with tax withheld by the employer or UWV; the budget counts the calculated net.
- *   Benefits get no labour tax credit.
+ * - wage / benefit / wajong: gross, with tax withheld by the employer or UWV; the budget counts the calculated net.
+ *   Benefits get no labour tax credit; Wajong adds the young disabled persons' credit.
  * - self: gross, the earner files and pays the tax, like a nanny under the home-services scheme;
  *   the budget keeps the gross and adds a monthly amount to set aside for tax.
  * - untaxed: child benefit, allowances, gifts, refunds.
@@ -52,13 +52,11 @@ export const TAX_KINDS = {
 	net: 'Net, already taxed',
 	wage: 'Gross wage, tax withheld',
 	benefit: 'Gross benefit, tax withheld',
+	wajong: 'Gross Wajong, tax withheld',
 	self: 'Gross, I pay the tax',
 	untaxed: 'Not taxed'
 } as const;
 export type TaxKind = keyof typeof TAX_KINDS;
-
-/** Kinds whose amount is gross and taxed in box 1. */
-export const GROSS_KINDS: readonly TaxKind[] = ['wage', 'benefit', 'self'];
 
 export type EntryFields = Partial<Omit<Entry, 'id'>>;
 export type Frequency = Pick<Entry, 'every' | 'unit'>;

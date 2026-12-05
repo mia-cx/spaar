@@ -1,71 +1,77 @@
-import { DERIVED, type Entry, newEntry, spread } from '../budget';
-import { grossUp, incomeTax } from './tax';
+import { DERIVED, type Entry, newEntry, spread, type TaxKind } from '../budget';
+import { grossUp, incomeTax, zvwContribution } from './tax';
 
-/** A member's yearly box 1 picture, from their income entries. */
+/** A member's yearly box 1 picture, from their income entries. Sources: docs/research/nl-other-income.md. */
 export interface MemberIncome {
-	/** Gross income whose tax this app calculates: wages, benefits and self-filed income. */
-	gross: number;
-	/** The part of `gross` earned by working, for the labour tax credit. */
-	labour: number;
-	/** Yearly tax on `gross`. */
-	tax: number;
-	/** Self-filed gross, whose tax the member pays themselves. */
-	self: number;
-	/** Estimated taxable income including income entered as net: the toetsingsinkomen for benefits. */
+	/** Yearly gross per tax kind; `net` holds income entered after tax. */
+	byKind: Record<Exclude<TaxKind, 'untaxed'>, number>;
+	/** Tax on the income the employer or UWV withholds from: wages, benefits and Wajong on their own. */
+	withheldTax: number;
+	/**
+	 * What self-filed income adds on assessment: the extra income tax it causes
+	 * on top of the withheld income, plus the Zvw contribution on it.
+	 */
+	selfTax: number;
+	/** Estimated taxable income, including income entered as net: the toetsingsinkomen for toeslagen. */
 	assessable: number;
 }
 
-const yearly = (entry: Entry) => spread(entry, 'year');
+const emptyKinds = (): MemberIncome['byKind'] => ({ net: 0, wage: 0, benefit: 0, wajong: 0, self: 0 });
 
 /** Every member's yearly income and tax, by member id. */
 export function incomeByMember(list: readonly Entry[], year: number): Map<string, MemberIncome> {
-	const sums = new Map<string, { wage: number; benefit: number; self: number; net: number }>();
+	const kinds = new Map<string, MemberIncome['byKind']>();
 	for (const entry of list) {
 		if (entry.amount <= 0 || entry.tax === 'untaxed') continue;
-		const sum = sums.get(entry.owner) ?? { wage: 0, benefit: 0, self: 0, net: 0 };
-		sum[entry.tax ?? 'net'] += yearly(entry);
-		sums.set(entry.owner, sum);
+		const sum = kinds.get(entry.owner) ?? emptyKinds();
+		sum[entry.tax ?? 'net'] += spread(entry, 'year');
+		kinds.set(entry.owner, sum);
 	}
 	return new Map(
-		[...sums].map(([owner, { wage, benefit, self, net }]) => {
-			const gross = wage + benefit + self;
+		[...kinds].map(([owner, byKind]) => {
+			const { wage, benefit, wajong, self, net } = byKind;
+			const isWajong = wajong > 0;
+			const withheld = wage + benefit + wajong;
+			const gross = withheld + self;
 			const labour = wage + self;
+			const withheldTax = incomeTax(withheld, wage, year, isWajong);
+			const selfTax = self ? incomeTax(gross, labour, year, isWajong) - withheldTax + zvwContribution(self, withheld, year) : 0;
 			const assessable = gross + (net ? grossUp(net, { gross, labour }, year) : 0);
-			return [owner, { gross, labour, tax: gross ? incomeTax(gross, labour, year) : 0, self, assessable }];
+			return [owner, { byKind, withheldTax, selfTax, assessable }];
 		})
 	);
 }
 
 /**
- * The entries as the budget counts them. Wages and benefits with tax withheld
- * become their net share: tax is worked out on the member's whole yearly
- * income, then split over their gross entries in proportion. Self-filed
- * income stays gross, and the member gets a monthly "Tax to set aside" entry
- * for its share of the tax.
+ * The entries as the budget counts them. Withheld income (wage, benefit,
+ * Wajong) becomes its net share of the tax on it. Self-filed income stays
+ * gross, and its owner gets a monthly "Tax to set aside" entry for what it
+ * adds on assessment, as visible as the income it is for.
  */
 export function withNet(list: readonly Entry[], year: number): Entry[] {
 	const incomes = incomeByMember(list, year);
+	const isWithheld = (entry: Entry) => entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong';
 	const netted = list.map((entry) => {
 		const income = incomes.get(entry.owner);
-		if (!income?.gross || entry.amount <= 0 || (entry.tax !== 'wage' && entry.tax !== 'benefit')) return entry;
-		return { ...entry, amount: entry.amount * (1 - income.tax / income.gross) };
+		if (!income || entry.amount <= 0 || !isWithheld(entry)) return entry;
+		const { wage, benefit, wajong } = income.byKind;
+		return { ...entry, amount: entry.amount * (1 - income.withheldTax / (wage + benefit + wajong)) };
 	});
 	const setAside = [...incomes]
-		.filter(([, income]) => income.self && income.tax)
-		.map(([owner, income]) =>
-			newEntry({
+		.filter(([, income]) => income.selfTax > 0)
+		.map(([owner, income]) => ({
+			...newEntry({
 				owner,
-				// As visible as the income it is for: shared only when all of it is shared.
 				visibility: list.some((entry) => entry.owner === owner && entry.tax === 'self' && entry.visibility !== 'shared')
 					? 'category'
 					: 'shared',
 				party: 'Belastingdienst',
 				purpose: 'Tax to set aside',
 				category: 'Taxes',
-				amount: -((income.tax * income.self) / income.gross) / 12,
+				amount: -income.selfTax / 12,
 				date: `${year}-01-28`
-			})
-		)
-		.map((entry) => ({ ...entry, id: `${DERIVED}tax:${entry.owner}` }));
+			}),
+			id: `${DERIVED}tax:${owner}`
+		}));
 	return [...netted, ...setAside];
 }
