@@ -6,6 +6,7 @@
 		addLine,
 		type Entry,
 		describeFrequency,
+		displayCurrency,
 		type EntryFields,
 		formatSigned,
 		isDerived,
@@ -272,7 +273,6 @@
 	{@const text: Record<string, string> = {
 		party: entry.party,
 		purpose: entry.purpose,
-		amount: formatSigned(entry.amount),
 		every: describeFrequency(entry),
 		date: new Date(`${entry.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
 		category: entry.category,
@@ -285,6 +285,12 @@
 			<td class="px-1 py-1">
 				{#if column.key === 'perMonth'}
 					{@render perMonth(entry, field)}
+				{:else if column.key === 'amount'}
+					<span class="flex items-center gap-0.5 font-mono {tone(entry.amount)}">
+						<span class="grid size-7 shrink-0 place-items-center" aria-hidden="true">{entry.amount > 0 ? '+' : '−'}</span>
+						<span class="ml-auto px-2 py-1.5">{Math.abs(entry.amount).toFixed(2)}</span>
+						<span class="px-1 text-xs text-muted">{$displayCurrency}</span>
+					</span>
 				{:else if column.key === 'tax'}
 					<span class="block px-2 py-1.5"><span class="rounded-full bg-field px-2 py-0.5 text-xs text-muted">Calculated</span></span>
 				{:else}
