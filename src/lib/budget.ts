@@ -41,7 +41,11 @@ export interface Entry {
 	tax?: TaxKind;
 	/** Taken off a gross wage or benefit before tax, per payment, like a pension contribution or ANW-hiaat. Lowers taxable income and the net. */
 	deductions?: Line[];
-	/** Parts of an expense's total, per payment, like service costs billed with the rent. The rest of the total is the expense itself (for rent: the bare rent). */
+	/**
+	 * Parts of an expense's total, per payment, like service costs billed with the rent. The rest of
+	 * the total is the expense itself (for rent: the bare rent). Changing a part through the line
+	 * helpers changes the total; the rest stays.
+	 */
 	parts?: Line[];
 	/** Tax withheld per payment as the payslip shows it, for gross income with tax withheld. Unset means the app calculates it. */
 	withheld?: number;
@@ -301,15 +305,30 @@ export type LineField = 'deductions' | 'parts';
 
 const linesOf = (entryId: string, field: LineField) => entries.get().find((candidate) => candidate.id === entryId)?.[field] ?? [];
 
+const cents = (amount: number) => Math.round(amount * 100) / 100;
+
+/**
+ * Replaces an entry's deductions or parts. Deductions come off a gross wage
+ * that stays as it is. Parts add up with the rest to an expense's total, so
+ * the rest stays and the total follows: removing service costs lowers the rent.
+ */
+function setLines(entryId: string, field: LineField, lines: Line[]) {
+	const entry = entries.get().find((candidate) => candidate.id === entryId);
+	if (!entry) return;
+	if (field === 'deductions') return updateEntry(entryId, { deductions: lines });
+	const rest = Math.abs(entry.amount) - lineTotal(entry.parts);
+	updateEntry(entryId, { parts: lines, amount: -cents(rest + lineTotal(lines)) });
+}
+
 /** Adds an empty line to an entry's deductions or parts and returns its id. */
 export function addLine(entryId: string, field: LineField): string {
 	const id = crypto.randomUUID();
-	updateEntry(entryId, { [field]: [...linesOf(entryId, field), { id, label: '', amount: 0 }] });
+	setLines(entryId, field, [...linesOf(entryId, field), { id, label: '', amount: 0 }]);
 	return id;
 }
 
 export const updateLine = (entryId: string, field: LineField, id: string, fields: Partial<Omit<Line, 'id'>>) =>
-	updateEntry(entryId, { [field]: linesOf(entryId, field).map((line) => (line.id === id ? { ...line, ...fields } : line)) });
+	setLines(entryId, field, linesOf(entryId, field).map((line) => (line.id === id ? { ...line, ...fields } : line)));
 
 export const removeLine = (entryId: string, field: LineField, id: string) =>
-	updateEntry(entryId, { [field]: linesOf(entryId, field).filter((line) => line.id !== id) });
+	setLines(entryId, field, linesOf(entryId, field).filter((line) => line.id !== id));
