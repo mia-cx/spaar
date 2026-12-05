@@ -49,6 +49,10 @@
 					<span class="text-muted">{label}</span>
 					{@render input(entry, field)}
 				{/each}
+				{#if entry.amount > 0}
+					<span class="text-muted">Tax</span>
+					{@render fields.taxation(entry, field)}
+				{/if}
 				<span class="text-muted">Others see</span>
 				{@render fields.visibility(entry, field, !isMine)}
 				<span class="text-muted">Per month</span>

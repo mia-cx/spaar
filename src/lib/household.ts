@@ -1,8 +1,8 @@
 import { persistentAtom } from '@nanostores/persistent';
 import { computed } from 'nanostores';
-import { categoryOf, type Entry, entries, newEntry, spread, totalsByCategory } from './budget';
+import { categoryOf, DERIVED, type Entry, entries, newEntry, spread, totalsByCategory } from './budget';
 import { benefitEntries } from './nl/benefits';
-import { withNet } from './nl/net';
+import { withNet } from './nl/income';
 import { checkPin, createPinLock, type PinLock } from './pin';
 
 export interface Member {
@@ -93,7 +93,7 @@ export function ensureHousehold() {
 /** Members see, and may correct, their own entries and every shared entry. */
 export const canEdit = (entry: Entry, viewer: string) => entry.owner === viewer || entry.visibility === 'shared';
 
-const AGGREGATE = 'private:';
+const AGGREGATE = `${DERIVED}private:`;
 
 /** True for the stand-in entry that carries a member's private total. */
 export const isAggregate = (entry: Entry) => entry.id.startsWith(AGGREGATE);

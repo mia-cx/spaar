@@ -1,9 +1,8 @@
 /**
- * Dutch income tax on employment income, for budgeting: the yearly net of a
- * yearly gross, as the final assessment would settle it. Payroll withholding
- * differs per payslip (holiday allowance is withheld at a special rate), but
- * evens out over the year. Assumes someone below state pension age, with the
- * tax credits applied at one employer and no deductions.
+ * Dutch box 1 income tax, for budgeting: the yearly tax on a yearly gross, as
+ * the final assessment settles it. Payroll withholding differs per payslip
+ * (holiday allowance is withheld at a special rate) but evens out over the
+ * year. Assumes someone below state pension age with no deductions.
  *
  * Parameters and sources: docs/research/nl-tax-and-toeslagen.md.
  */
@@ -32,13 +31,33 @@ export function taxYear(year: number): TaxYear & { year: number } {
 	return { ...TAX_YEARS[chosen], year: chosen };
 }
 
-/** Box 1 tax and national insurance on `gross`, minus the general and labour tax credits, never below zero. */
-export function incomeTax(gross: number, year: number): number {
+/**
+ * Box 1 tax and national insurance on `gross`, minus the general tax credit
+ * and the labour tax credit over `labour` (the part earned by working), never
+ * below zero.
+ */
+export function incomeTax(gross: number, labour: number, year: number): number {
 	const params = taxYear(year);
 	const tax = piecewise(gross, params.brackets);
 	const generalCredit = Math.max(0, piecewise(gross, params.generalCredit.steps, params.generalCredit.max));
-	const labourCredit = Math.max(0, piecewise(gross, params.labourCredit));
+	const labourCredit = Math.max(0, piecewise(labour, params.labourCredit));
 	return Math.max(0, tax - generalCredit - labourCredit);
 }
 
-export const netIncome = (gross: number, year: number) => gross - incomeTax(gross, year);
+/**
+ * The extra gross that leaves `net` after tax on top of `base` gross: used to
+ * estimate the gross behind income someone entered as net. Treats it as earned
+ * by working.
+ */
+export function grossUp(net: number, base: { gross: number; labour: number }, year: number): number {
+	const taxOn = (extra: number) => incomeTax(base.gross + extra, base.labour + extra, year);
+	const netOf = (extra: number) => extra - (taxOn(extra) - taxOn(0));
+	let low = net;
+	let high = net * 3;
+	for (let step = 0; step < 50; step++) {
+		const middle = (low + high) / 2;
+		if (netOf(middle) < net) low = middle;
+		else high = middle;
+	}
+	return (low + high) / 2;
+}

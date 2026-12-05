@@ -1,10 +1,10 @@
 # Direction
 
-**Purpose**: assess a household budget quickly. Each member types their recurring payments and income as rows, then everyone sees where money goes per category, per period and per date, without seeing each other's private details.
+**Purpose**: assess a Dutch household's budget quickly. Each member types their recurring payments and income as rows, then everyone sees where money goes per category, per period and per date, without seeing each other's private details. The app knows Dutch tax and benefits, so members can enter income the way they are paid: net from an employer, gross with tax withheld (wage or benefit such as Wajong), or gross with tax they pay themselves (a nanny under the home-services scheme).
 
-**Heading**: an agent-friendly household budget: WebMCP tools let a browser agent seed and analyse the budget from bank exports or conversation. Real per-person privacy needs accounts and sync (likely WorkOS + D1), not yet started.
+**Heading**: combined household budgeting and bookkeeping for small businesses. Mia's sole proprietorship should fit in once it earns: business revenue, costs and VAT kept apart from the household, its profit flowing into the owner's tax, and money moving between the business and the household. Planned around the recurring-entry model first; actual transactions (bank import) come with bookkeeping. WebMCP tools let a browser agent seed and analyse the budget. Real per-person privacy needs accounts and sync (likely WorkOS + D1, as in Maal), not yet started.
 
-**State** (2026-12-05): members on one device with optional PINs, per-entry visibility, entries table with resizable columns, overview with averaged (multi-period) and by-date views, edit dialog, five charts, five WebMCP tools. Local only, no deploy.
+**State** (2026-12-05): members on one device with optional PINs, per-entry visibility, full-width entries table with resizable, reorderable and hideable columns, related entries added as estimates, a tax kind per income entry, overview with averaged (multi-period) and by-date views, edit dialog, five charts, five WebMCP tools. Dutch tax tables, zorgtoeslag and huurtoeslag await the research in `docs/research/`. Local only, no deploy.
 
 **Decisions**
 - State is nanostores persistent atoms in localStorage, not Dexie: a budget is hundreds of rows at most, and plain arrays keep every view a pure function of them.
@@ -13,4 +13,7 @@
 - Private entries reach other members only as totals per member and label (own category, Personal or Household), spread over every day so neither amounts nor dates of single payments leak into any view or chart.
 - Members edit their own and all shared entries; only the owner changes visibility. New entries are only created on the Entries page.
 - Member PINs follow Maal: a casual UI lock with a salted PBKDF2 verifier, not encryption. Switching to a member with a PIN asks for it; agents cannot add entries for another PIN-protected member.
+- Tax is worked out per member on their whole yearly box 1 income, as the final assessment would. Withheld income (wage, benefit) shows as its net share; self-filed income stays gross and adds a monthly "Tax to set aside" entry; net-entered income is grossed up only to estimate the toetsingsinkomen for benefits.
+- Calculated entries (tax set-asides, benefits, private totals) are derived on every read, never stored, and cannot be edited.
+- Related entries are added once per source entry, marked as estimates until the owner changes or keeps the amount.
 - Client-only SvelteKit with adapter-static.

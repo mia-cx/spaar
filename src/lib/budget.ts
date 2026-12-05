@@ -31,16 +31,41 @@ export interface Entry {
 	/** Any day it is paid (YYYY-MM-DD); the schedule repeats from there in both directions. */
 	date: string;
 	category: string;
-	/** The amount is gross employment income (bruto); budgets use its calculated net. */
-	gross?: boolean;
+	/** How income is taxed; unset means net. See TAX_KINDS. */
+	tax?: TaxKind;
 	/** The amount is a typical figure the app filled in, until the owner changes or confirms it. */
 	estimate?: boolean;
 	/** Related entries were added for this one, so they are not added again. */
 	relatedAdded?: boolean;
 }
 
+/**
+ * How an income entry is taxed (Dutch box 1):
+ * - net: paid after tax, like most payslips; nothing to calculate.
+ * - wage / benefit: gross, with tax withheld by the employer or UWV; the budget counts the calculated net.
+ *   Benefits get no labour tax credit.
+ * - self: gross, the earner files and pays the tax, like a nanny under the home-services scheme;
+ *   the budget keeps the gross and adds a monthly amount to set aside for tax.
+ * - untaxed: child benefit, allowances, gifts, refunds.
+ */
+export const TAX_KINDS = {
+	net: 'Net, already taxed',
+	wage: 'Gross wage, tax withheld',
+	benefit: 'Gross benefit, tax withheld',
+	self: 'Gross, I pay the tax',
+	untaxed: 'Not taxed'
+} as const;
+export type TaxKind = keyof typeof TAX_KINDS;
+
+/** Kinds whose amount is gross and taxed in box 1. */
+export const GROSS_KINDS: readonly TaxKind[] = ['wage', 'benefit', 'self'];
+
 export type EntryFields = Partial<Omit<Entry, 'id'>>;
 export type Frequency = Pick<Entry, 'every' | 'unit'>;
+
+/** Id prefix of entries the app works out (tax, benefits, private totals) rather than stores; nobody edits them. */
+export const DERIVED = 'derived:';
+export const isDerived = (entry: Entry) => entry.id.startsWith(DERIVED);
 
 export const CURRENCY = 'EUR';
 export const UNCATEGORISED = 'Uncategorised';

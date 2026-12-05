@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { type CategoryTotal, formatMoney, formatSigned, PERIODS, type Period, spread } from '#lib/budget.js';
+	import { type CategoryTotal, formatMoney, formatSigned, isDerived, PERIODS, type Period, spread } from '#lib/budget.js';
 	import EntryDialog from '#lib/EntryDialog.svelte';
 	import { isAggregate, me, memberNames, members, totals, visibleEntries } from '#lib/household.js';
 	import { formatDay, MONTH_NAMES, yearView } from '#lib/calendar.js';
@@ -154,6 +154,10 @@
 				<td class="py-0.5 pr-1 pl-10">
 					{#if isAggregate(entry)}
 						<span class="block px-2 py-1"><span class="text-ink">{owner}</span> · private total</span>
+					{:else if isDerived(entry)}
+						<span class="block truncate px-2 py-1">
+							{#if owner}{owner}:&nbsp;{/if}<span class="text-ink">{entry.purpose}</span> · calculated
+						</span>
 					{:else}
 						<button
 							type="button"

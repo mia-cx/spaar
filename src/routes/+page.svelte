@@ -22,6 +22,9 @@
 		addRow();
 	}
 
+	/** Gross income whose tax is withheld: the per-month column shows its net. */
+	const withheld = (entry: Entry) => entry.amount > 0 && (entry.tax === 'wage' || entry.tax === 'benefit');
+
 	const tone = (amount: number) => (amount > 0 ? 'text-income' : amount < 0 ? 'text-spend' : 'text-muted');
 
 	const field =
@@ -31,7 +34,8 @@
 	const COLUMNS = [
 		{ key: 'party', label: 'To / from', width: 180, cell: fields.party },
 		{ key: 'purpose', label: 'Purpose', width: 200, cell: fields.purpose },
-		{ key: 'amount', label: 'Amount', width: 170, cell: fields.amount, end: true },
+		{ key: 'amount', label: 'Amount', width: 150, cell: fields.amount, end: true },
+		{ key: 'tax', label: 'Tax', width: 200, cell: fields.taxation },
 		{ key: 'every', label: 'Every', width: 170, cell: fields.frequency },
 		{ key: 'date', label: 'Date', width: 150, cell: fields.date },
 		{ key: 'category', label: 'Category', width: 150, cell: fields.category },
@@ -68,9 +72,9 @@
 
 {#snippet perMonth(entry: Entry, _field: string)}
 	{@const net = $netById.get(entry.id) ?? entry}
-	<span class="block truncate px-2 text-right {tone(entry.amount)}" title={entry.gross ? 'Net, calculated from gross' : undefined}>
+	<span class="block truncate px-2 text-right {tone(entry.amount)}" title={withheld(entry) ? 'Net, calculated from gross' : undefined}>
 		{entry.estimate ? '≈ ' : ''}{formatSigned(spread(net))}
-		{#if entry.gross}<span class="block text-xs text-muted">net</span>{/if}
+		{#if withheld(entry)}<span class="block text-xs text-muted">net</span>{/if}
 	</span>
 {/snippet}
 

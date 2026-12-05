@@ -10,6 +10,8 @@ import {
 	parseFrequency,
 	removeEntries,
 	spread,
+	TAX_KINDS,
+	type TaxKind,
 	totalsByCategory,
 	updateEntry,
 	VISIBILITIES,
@@ -33,6 +35,7 @@ export function exposeTool<const I extends object = object, const O extends obje
 }
 
 const VISIBILITY_KEYS = Object.keys(VISIBILITIES) as Visibility[];
+const TAX_KIND_KEYS = Object.keys(TAX_KINDS) as TaxKind[];
 
 const ENTRY_FIELDS = {
 	party: { type: 'string', description: 'Who receives the money, or who pays it for income.' },
@@ -50,9 +53,11 @@ const ENTRY_FIELDS = {
 		description:
 			'What other members see: "shared" everything (default); private as a total in its "category", a "personal" total, or a "household" total.'
 	},
-	gross: {
-		type: 'boolean',
-		description: 'Income only: amount is gross (bruto) Dutch employment income; the budget uses the calculated net.'
+	tax: {
+		type: 'string',
+		enum: TAX_KIND_KEYS,
+		description:
+			'Income only, Dutch tax: "net" already taxed (default); "wage" or "benefit" gross with tax withheld; "self" gross, earner pays the tax; "untaxed" e.g. child benefit.'
 	}
 } as const;
 
@@ -64,21 +69,25 @@ interface FieldInput {
 	date?: string;
 	category?: string;
 	visibility?: string;
-	gross?: boolean;
+	tax?: string;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const round = (amount: number) => Math.round(amount * 100) / 100;
 
 /** Turns agent input into entry fields, or a message saying what to fix. */
-function readFields({ frequency, amount, date, visibility, ...text }: FieldInput): EntryFields | string {
+function readFields({ frequency, amount, date, visibility, tax, ...text }: FieldInput): EntryFields | string {
 	const fields: EntryFields = { ...text };
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
 		fields.amount = round(amount);
 		fields.estimate = false;
 	}
-	if (fields.gross && amount !== undefined && amount < 0) return 'gross applies to income only; use a positive amount.';
+	if (tax !== undefined) {
+		if (!TAX_KIND_KEYS.includes(tax as TaxKind)) return `tax must be one of ${TAX_KIND_KEYS.join(', ')}.`;
+		if (amount !== undefined && amount < 0) return 'tax applies to income only; use a positive amount.';
+		fields.tax = tax as TaxKind;
+	}
 	if (frequency !== undefined) {
 		const parsed = parseFrequency(frequency);
 		if (!parsed) return `frequency "${frequency}" not understood; try "monthly" or "every 2 weeks".`;

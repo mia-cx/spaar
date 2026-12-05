@@ -3,9 +3,9 @@
 	Every change saves immediately. Category inputs suggest from a <datalist id="categories">.
 -->
 <script module lang="ts">
-	import { type Entry, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
+	import { type Entry, TAX_KINDS, type TaxKind, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
 
-	export { amount, category, date, frequency, party, purpose, visibility };
+	export { amount, category, date, frequency, party, purpose, taxation, visibility };
 
 	const nameOf = (entry: Entry) => entry.party || entry.purpose || 'this entry';
 	const tone = (value: number) => (value > 0 ? 'text-income' : value < 0 ? 'text-spend' : '');
@@ -31,7 +31,7 @@
 	/>
 {/snippet}
 
-<!-- The amount, with a Gross switch on income and a confirm button while the amount is an estimate. -->
+<!-- The amount, with a confirm button while it is an estimate. -->
 {#snippet amount(entry: Entry, field: string)}
 	<span class="flex items-center gap-1">
 		{#if entry.estimate}
@@ -55,18 +55,23 @@
 			value={entry.amount || ''}
 			onchange={(e) => updateEntry(entry.id, { amount: e.currentTarget.valueAsNumber || 0, estimate: false })}
 		/>
-		{#if entry.amount > 0}
-			<button
-				type="button"
-				aria-pressed={Boolean(entry.gross)}
-				title="Gross salary: the budget uses the calculated net amount"
-				class="{chip} aria-pressed:bg-accent aria-pressed:text-page"
-				onclick={() => updateEntry(entry.id, { gross: !entry.gross })}
-			>
-				Gross
-			</button>
-		{/if}
 	</span>
+{/snippet}
+
+<!-- How income is taxed; expenses have nothing to choose. -->
+{#snippet taxation(entry: Entry, field: string)}
+	{#if entry.amount > 0}
+		<select
+			aria-label="How {nameOf(entry)} is taxed"
+			class={field}
+			value={entry.tax ?? 'net'}
+			onchange={(e) => updateEntry(entry.id, { tax: e.currentTarget.value as TaxKind })}
+		>
+			{#each Object.entries(TAX_KINDS) as [value, label] (value)}
+				<option {value}>{label}</option>
+			{/each}
+		</select>
+	{/if}
 {/snippet}
 
 {#snippet frequency(entry: Entry, field: string)}

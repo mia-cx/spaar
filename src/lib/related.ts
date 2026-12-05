@@ -1,5 +1,5 @@
 import { atom } from 'nanostores';
-import { addEntries, type Entry, type EntryFields, entries, newEntry, removeEntries, spread } from './budget';
+import { addEntries, type Entry, type EntryFields, entries, newEntry, removeEntries, spread, type TaxKind } from './budget';
 
 /** An entry that usually comes with another one, with a typical Dutch amount as an estimate. */
 interface Companion {
@@ -8,12 +8,14 @@ interface Companion {
 	/** Typical amount per payment, negative for money out. */
 	amount: number | ((source: Entry) => number);
 	frequency: Pick<Entry, 'every' | 'unit'>;
+	/** How companion income is taxed. */
+	tax?: TaxKind;
 	/** Month (1-12) and day it usually falls on; defaults to the source's date. */
 	on?: [month: number, day: number];
 	/** Skips the companion when the member already has an entry matching this. */
 	exists: RegExp;
-	/** Inherit the source's gross flag, for income that is taxed like it. */
-	grossLikeSource?: boolean;
+	/** Taxed like the source and paid by the same party, like holiday allowance with a salary. */
+	likeSource?: boolean;
 }
 
 interface Rule {
@@ -50,7 +52,7 @@ const RULES: Rule[] = [
 				frequency: YEARLY,
 				on: [5, 25],
 				exists: /vakantiegeld|holiday (pay|allowance)|vacation pay/i,
-				grossLikeSource: true
+				likeSource: true
 			}
 		]
 	},
@@ -120,7 +122,7 @@ const RULES: Rule[] = [
 		when: /kinderopvang|daycare|childcare|creche/i,
 		direction: 'out',
 		companions: [
-			{ purpose: 'Child benefit (kinderbijslag)', category: 'Benefits', amount: 300, frequency: QUARTERLY, on: [1, 1], exists: /kinderbijslag|child benefit/i }
+			{ purpose: 'Child benefit (kinderbijslag)', category: 'Benefits', amount: 300, tax: 'untaxed', frequency: QUARTERLY, on: [1, 1], exists: /kinderbijslag|child benefit/i }
 		]
 	},
 	{
@@ -165,14 +167,14 @@ export function addRelated(id: string): Entry[] {
 		})
 		.map((companion) => {
 			const fields: EntryFields = {
-				party: companion.grossLikeSource ? source.party : '',
+				party: companion.likeSource ? source.party : '',
 				purpose: companion.purpose,
 				category: companion.category,
 				amount: typeof companion.amount === 'function' ? companion.amount(source) : companion.amount,
 				...companion.frequency,
 				date: dateFor(source, companion.on),
 				visibility: source.visibility,
-				gross: companion.grossLikeSource ? source.gross : undefined,
+				tax: companion.likeSource ? source.tax : companion.tax,
 				estimate: true,
 				relatedAdded: true
 			};
