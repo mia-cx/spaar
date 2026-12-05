@@ -14,6 +14,7 @@ A household budget: each member types in their own income and expenses, then eve
 - **Overview** (`/overview`): totals per category in several periods side by side (averaged), or month by month as payments land (by date), plus charts for months, weeks, running balance and recipients. Expand a category and click an entry to correct it.
 
 - **Backups**: the person menu exports your own entries as JSON, or encrypted with your PIN (PBKDF2-SHA-256 with a million iterations, AES-256-GCM), and imports either back into the person using the app. A short PIN slows guessing but does not stop a determined attacker with the file; use 8 digits for files you store elsewhere.
+- **Excel export**: the Overview exports a workbook with a household overview, then an overview and an entries sheet per person. It holds only what you see: other people's private entries appear as their totals, never as the entries inside them.
 
 - **Currencies**: each amount has its own currency (the household currency from the person menu by default). The overview shows everything in one currency of your choice, at the latest ECB rate or a 30-day or 1-year average, with a year of rate history per currency. Rates come from api.frankfurter.dev and are kept in the browser for offline use; only currency codes are sent.
 
