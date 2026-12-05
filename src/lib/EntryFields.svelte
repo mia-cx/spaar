@@ -9,6 +9,8 @@
 
 	const nameOf = (entry: Entry) => entry.party || entry.purpose || 'this entry';
 	const tone = (value: number) => (value > 0 ? 'text-income' : value < 0 ? 'text-spend' : '');
+	const chip =
+		'shrink-0 rounded px-1.5 py-0.5 text-xs text-muted hover:bg-field hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none';
 </script>
 
 {#snippet party(entry: Entry, field: string)}
@@ -29,17 +31,42 @@
 	/>
 {/snippet}
 
+<!-- The amount, with a Gross switch on income and a confirm button while the amount is an estimate. -->
 {#snippet amount(entry: Entry, field: string)}
-	<input
-		aria-label="Amount for {nameOf(entry)}"
-		type="number"
-		step="0.01"
-		inputmode="decimal"
-		placeholder="-0.00"
-		class="{field} text-right {tone(entry.amount)}"
-		value={entry.amount || ''}
-		onchange={(e) => updateEntry(entry.id, { amount: e.currentTarget.valueAsNumber || 0 })}
-	/>
+	<span class="flex items-center gap-1">
+		{#if entry.estimate}
+			<button
+				type="button"
+				title="Estimated amount. Select to keep it."
+				aria-label="Keep estimated amount for {nameOf(entry)}"
+				class={chip}
+				onclick={() => updateEntry(entry.id, { estimate: false })}
+			>
+				≈
+			</button>
+		{/if}
+		<input
+			aria-label="Amount for {nameOf(entry)}{entry.estimate ? ', estimated' : ''}"
+			type="number"
+			step="0.01"
+			inputmode="decimal"
+			placeholder="-0.00"
+			class="{field} min-w-0 text-right {tone(entry.amount)} {entry.estimate ? 'italic' : ''}"
+			value={entry.amount || ''}
+			onchange={(e) => updateEntry(entry.id, { amount: e.currentTarget.valueAsNumber || 0, estimate: false })}
+		/>
+		{#if entry.amount > 0}
+			<button
+				type="button"
+				aria-pressed={Boolean(entry.gross)}
+				title="Gross salary: the budget uses the calculated net amount"
+				class="{chip} aria-pressed:bg-accent aria-pressed:text-page"
+				onclick={() => updateEntry(entry.id, { gross: !entry.gross })}
+			>
+				Gross
+			</button>
+		{/if}
+	</span>
 {/snippet}
 
 {#snippet frequency(entry: Entry, field: string)}

@@ -16,7 +16,8 @@ import {
 	type Visibility
 } from './budget';
 import { formatDay, MONTH_NAMES, yearView } from './calendar';
-import { addMember, canEdit, findMember, isAggregate, locked, me, memberNames, visibleTo } from './household';
+import { addMember, canEdit, findMember, isAggregate, locked, me, memberNames, visibleEntries } from './household';
+import { addRelated } from './related';
 
 /** Registers a WebMCP tool when the browser supports it; returns its unregister function. */
 export function exposeTool<const I extends object = object, const O extends object = object>(
@@ -48,6 +49,10 @@ const ENTRY_FIELDS = {
 		enum: VISIBILITY_KEYS,
 		description:
 			'What other members see: "shared" everything (default); private as a total in its "category", a "personal" total, or a "household" total.'
+	},
+	gross: {
+		type: 'boolean',
+		description: 'Income only: amount is gross (bruto) Dutch employment income; the budget uses the calculated net.'
 	}
 } as const;
 
@@ -59,6 +64,7 @@ interface FieldInput {
 	date?: string;
 	category?: string;
 	visibility?: string;
+	gross?: boolean;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,7 +76,9 @@ function readFields({ frequency, amount, date, visibility, ...text }: FieldInput
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
 		fields.amount = round(amount);
+		fields.estimate = false;
 	}
+	if (fields.gross && amount !== undefined && amount < 0) return 'gross applies to income only; use a positive amount.';
 	if (frequency !== undefined) {
 		const parsed = parseFrequency(frequency);
 		if (!parsed) return `frequency "${frequency}" not understood; try "monthly" or "every 2 weeks".`;
@@ -87,7 +95,7 @@ function readFields({ frequency, amount, date, visibility, ...text }: FieldInput
 	return fields;
 }
 
-const visible = () => visibleTo(entries.get(), me.get());
+const visible = () => visibleEntries.get();
 const nameOf = (id: string) => memberNames.get().get(id) ?? 'Unknown';
 
 const perMonth = () => {
@@ -131,11 +139,16 @@ export function exposeBudgetTools(): () => void {
 							},
 							required: ['party', 'amount', 'frequency']
 						}
+					},
+					addRelated: {
+						type: 'boolean',
+						description:
+							'Also add the costs and income that usually come with these entries (e.g. utilities with rent) as estimates. Default false.'
 					}
 				},
 				required: ['entries']
 			},
-			execute({ entries: input }) {
+			execute({ entries: input, addRelated: withRelated = false }) {
 				const problems: string[] = [];
 				const parsed = input.map((item, index) => {
 					const fields = readFields(item);
@@ -151,7 +164,13 @@ export function exposeBudgetTools(): () => void {
 					newEntry({ ...fields, owner: owner ? (findMember(owner) ?? addMember(owner)).id : me.get() })
 				);
 				addEntries(added);
-				return { added: added.length, ids: added.map((entry) => entry.id), ...perMonth() };
+				const related = withRelated ? added.flatMap((entry) => addRelated(entry.id)) : [];
+				return {
+					added: added.length,
+					ids: added.map((entry) => entry.id),
+					...(related.length && { relatedEstimates: related.map(({ id, purpose, amount }) => ({ id, purpose, amount })) }),
+					...perMonth()
+				};
 			}
 		}),
 		exposeBudgetTool({

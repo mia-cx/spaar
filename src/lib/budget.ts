@@ -31,6 +31,12 @@ export interface Entry {
 	/** Any day it is paid (YYYY-MM-DD); the schedule repeats from there in both directions. */
 	date: string;
 	category: string;
+	/** The amount is gross employment income (bruto); budgets use its calculated net. */
+	gross?: boolean;
+	/** The amount is a typical figure the app filled in, until the owner changes or confirms it. */
+	estimate?: boolean;
+	/** Related entries were added for this one, so they are not added again. */
+	relatedAdded?: boolean;
 }
 
 export type EntryFields = Partial<Omit<Entry, 'id'>>;

@@ -24,7 +24,8 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-8 sm:px-8">
+<!-- The entries table uses the full window width; other pages keep a reading width. -->
+<div class="mx-auto flex flex-col gap-8 px-4 py-8 sm:px-8 {page.url.pathname === resolve('/') ? '' : 'max-w-6xl'}">
 	<header class="flex flex-wrap items-center gap-3">
 		<span class="mr-auto text-lg font-semibold tracking-tight">Household budget</span>
 		{#if !$locked}

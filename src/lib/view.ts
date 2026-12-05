@@ -22,6 +22,42 @@ export const setColumnWidth = (key: string, width: number | undefined) => {
 	columnWidths.set(width === undefined ? rest : { ...rest, [key]: width });
 };
 
+/** The entries table's column order and hidden columns, by key. Keys missing from `order` keep their default place at the end. */
+export const columnLayout = persistentAtom<{ order: string[]; hidden: string[] }>(
+	'budget:column-layout',
+	{ order: [], hidden: [] },
+	{ encode: JSON.stringify, decode: JSON.parse }
+);
+
+/** `columns` in the saved order, each marked hidden or not. */
+export function arrange<T extends { key: string }>(columns: readonly T[], layout: { order: string[]; hidden: string[] }) {
+	const rank = (key: string) => {
+		const index = layout.order.indexOf(key);
+		return index === -1 ? layout.order.length + columns.findIndex((column) => column.key === key) : index;
+	};
+	return [...columns]
+		.sort((a, b) => rank(a.key) - rank(b.key))
+		.map((column) => ({ ...column, hidden: layout.hidden.includes(column.key) }));
+}
+
+/** Moves column `key` to `index` within `keys`, the current full order. */
+export function moveColumn(keys: readonly string[], key: string, index: number) {
+	const order = keys.filter((other) => other !== key);
+	order.splice(Math.max(0, Math.min(index, order.length)), 0, key);
+	columnLayout.set({ ...columnLayout.get(), order });
+}
+
+export function toggleColumn(key: string) {
+	const { hidden, ...rest } = columnLayout.get();
+	columnLayout.set({ ...rest, hidden: hidden.includes(key) ? hidden.filter((other) => other !== key) : [...hidden, key] });
+}
+
+/** Restores the default columns: order, visibility and widths. */
+export function resetColumns() {
+	columnLayout.set({ order: [], hidden: [] });
+	columnWidths.set({});
+}
+
 /** How the overview is laid out, remembered between visits. */
 export const viewSettings = persistentAtom<ViewSettings>(
 	'budget:view',

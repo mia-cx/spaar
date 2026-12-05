@@ -1,11 +1,15 @@
 import { persistentAtom } from '@nanostores/persistent';
 import { computed } from 'nanostores';
 import { categoryOf, type Entry, entries, newEntry, spread, totalsByCategory } from './budget';
+import { benefitEntries } from './nl/benefits';
+import { withNet } from './nl/net';
 import { checkPin, createPinLock, type PinLock } from './pin';
 
 export interface Member {
 	id: string;
 	name: string;
+	/** Toeslagpartner: their incomes count together for benefits. */
+	partner?: string;
 	/** Set when the member protects themselves with a PIN. */
 	pin?: PinLock;
 }
@@ -16,6 +20,9 @@ export const members = persistentAtom<Member[]>('budget:members', [], json);
 
 /** The member using the app on this device. */
 export const me = persistentAtom<string>('budget:me', '');
+
+/** Household-wide choices. `benefits` adds the zorgtoeslag and huurtoeslag the household is entitled to. */
+export const householdSettings = persistentAtom<{ benefits: boolean }>('budget:household', { benefits: false }, json);
 
 /** True while the current member sits behind their PIN: the app shows only the lock screen. */
 export const locked = persistentAtom<boolean>('budget:locked', false, json);
@@ -117,8 +124,24 @@ export function visibleTo(list: readonly Entry[], viewer: string): Entry[] {
 	return [...visible, ...folded.values()];
 }
 
+/** The year whose tax and benefit rules apply: this calendar year. */
+export const taxYear = () => new Date().getFullYear();
+
+/**
+ * Every entry as the budget counts it: gross salaries as their calculated
+ * net, plus the benefits the household is entitled to.
+ */
+export const budgetEntries = computed([entries, members, householdSettings], (list, people, settings) => {
+	const year = taxYear();
+	const netted = withNet(list, year);
+	return settings.benefits ? [...netted, ...benefitEntries(list, people, year)] : netted;
+});
+
+/** Net amounts by entry id, for showing a gross entry's net beside it. */
+export const netById = computed(budgetEntries, (list) => new Map(list.map((entry) => [entry.id, entry])));
+
 /** What the current member sees; nothing while they are locked. */
-export const visibleEntries = computed([entries, me, locked], (list, viewer, isLocked) =>
+export const visibleEntries = computed([budgetEntries, me, locked], (list, viewer, isLocked) =>
 	isLocked ? [] : visibleTo(list, viewer)
 );
 
@@ -135,3 +158,15 @@ export const categories = computed(visibleEntries, (list) => [
 ]);
 
 export const memberNames = computed(members, (list) => new Map(list.map((member) => [member.id, member.name])));
+
+/** Makes `a` and `b` each other's toeslagpartner, or clears `a`'s partner when `b` is undefined. */
+export function setPartner(a: string, b: string | undefined) {
+	const previous = new Set([a, b, memberById(a)?.partner, b ? memberById(b)?.partner : undefined]);
+	members.set(
+		members.get().map((member) => {
+			if (member.id === a) return { ...member, partner: b };
+			if (member.id === b) return { ...member, partner: a };
+			return previous.has(member.id) || previous.has(member.partner) ? { ...member, partner: undefined } : member;
+		})
+	);
+}
