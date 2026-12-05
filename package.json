@@ -18,10 +18,12 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
-		"validate": "pnpm check && pnpm test && pnpm build",
+		"validate": "pnpm check && pnpm check:signal && pnpm test && pnpm build",
 		"changeset": "changeset",
 		"release:version": "changeset version",
-		"test:release": "node --test .github/scripts/*.test.mjs"
+		"test:release": "node --test .github/scripts/*.test.mjs",
+		"dev:signal": "wrangler dev -c signal/wrangler.jsonc --port 8787",
+		"check:signal": "wrangler types -c signal/wrangler.jsonc signal/worker-configuration.d.ts > /dev/null && tsc -p signal"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
@@ -33,6 +35,7 @@
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
+		"uqr": "^0.1.3",
 		"vite": "^8.3.8",
 		"vitest": "^5.1.2",
 		"webmcp-types": "^0.2.1",
