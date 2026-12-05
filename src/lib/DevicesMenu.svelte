@@ -66,14 +66,20 @@
 
 		<p class="mt-4 px-1 pb-1 text-xs text-muted">Connected now</p>
 		{#if $peers.length}
-			<ul class="px-1">
+			<ul class="flex flex-col gap-2 px-1">
 				{#each $peers as peer (peer.id)}
-					<li class="flex items-center gap-2 py-1">
-						<span class="size-2 rounded-full bg-income" aria-hidden="true"></span>
-						{peer.label}
+					<li>
+						<span class="flex items-center gap-2">
+							<span class="size-2 rounded-full bg-income" aria-hidden="true"></span>
+							{peer.label}
+						</span>
+						<span class="mt-1 block text-lg tracking-widest" role="img" aria-label={peer.emoji.map(([, name]) => name).join(', ')}>
+							{peer.emoji.map(([symbol]) => symbol).join(' ')}
+						</span>
 					</li>
 				{/each}
 			</ul>
+			<p class="mt-2 px-1 text-xs text-muted">If you see the same emoji on the other device, no one else can read what your devices sync.</p>
 		{:else}
 			<p class="px-1 text-muted">No other devices</p>
 		{/if}

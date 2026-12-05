@@ -28,6 +28,12 @@
 	{:else if $peers.length}
 		<h1 class="text-lg font-semibold">Paired</h1>
 		<p class="text-muted">Connected to {new Intl.ListFormat('en').format($peers.map((peer) => peer.label))}.</p>
+		{#each $peers as peer (peer.id)}
+			<p class="text-2xl tracking-widest" role="img" aria-label="{peer.label}: {peer.emoji.map(([, name]) => name).join(', ')}">
+				{peer.emoji.map(([symbol]) => symbol).join(' ')}
+			</p>
+		{/each}
+		<p class="text-muted">If you see the same emoji on the other device, no one else can read what your devices sync.</p>
 	{:else}
 		<h1 class="text-lg font-semibold">Pairing…</h1>
 		<p class="text-muted">Looking for your other device. Keep the app open on it.</p>

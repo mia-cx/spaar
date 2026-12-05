@@ -14,13 +14,15 @@
  * Callers don't need to know whether a peer is direct or relayed.
  */
 import { atom } from 'nanostores';
-import { newNonce, prove, relayKey, roomOf, route, seal, unseal, verify } from './pairing';
+import { type Emoji, newNonce, prove, relayKey, roomOf, route, seal, unseal, verificationEmoji, verify } from './pairing';
 
 /** A connected device: its id for this session, what kind of device it is, and how it is reached. */
 export interface Peer {
 	id: string;
 	label: string;
 	via: 'direct' | 'relay';
+	/** The emoji to compare with the other device; they match unless someone sits between the two. */
+	emoji: Emoji[];
 }
 
 /** Devices connected right now, each proven to hold the household key. */
@@ -55,11 +57,13 @@ interface Link {
 	nonce: string;
 	/** Set once the peer proved the household key over this connection. */
 	trusted: boolean;
+	/** From both ends' certificate fingerprints, once trusted. */
+	emoji?: Emoji[];
 }
 /** Direct connections, by peer id. */
 const links = new Map<string, Link>();
-/** Peers proven over the relay, by id. */
-const relayed = new Set<string>();
+/** Peers proven over the relay, by id, with the emoji to compare. */
+const relayed = new Map<string, Emoji[]>();
 const labels = new Map<string, string>();
 /** Seals and sends a message through the relay while this device is in a household. */
 let relaySend: ((to: string, message: Wire) => void) | undefined;
@@ -67,8 +71,13 @@ let relaySend: ((to: string, message: Wire) => void) | undefined;
 const isDirect = (id: string) => links.get(id)?.trusted === true;
 
 function publish() {
-	const ids = new Set([...[...links.keys()].filter(isDirect), ...relayed]);
-	peers.set([...ids].map((id) => ({ id, label: labels.get(id) ?? 'Device', via: isDirect(id) ? 'direct' : 'relay' })));
+	const ids = new Set([...[...links.keys()].filter(isDirect), ...relayed.keys()]);
+	peers.set(
+		[...ids].map((id) => {
+			const direct = isDirect(id);
+			return { id, label: labels.get(id) ?? 'Device', via: direct ? 'direct' : 'relay', emoji: (direct ? links.get(id)?.emoji : relayed.get(id)) ?? [] };
+		})
+	);
 }
 
 /** Sends `body` to one connected device, directly when it can, through the relay otherwise. */
@@ -160,6 +169,7 @@ export function join(key: string): () => void {
 			link.channel?.send(JSON.stringify({ type: 'proof', proof: await prove(key, message.nonce, fingerprints(link.connection)) }));
 		} else if (message.type === 'proof') {
 			if (!(await verify(key, link.nonce, fingerprints(link.connection), message.proof))) return drop(id, link);
+			link.emoji = await verificationEmoji(fingerprints(link.connection));
 			link.trusted = true;
 			publish();
 		} else if (message.type === 'data' && link.trusted) {
@@ -173,7 +183,8 @@ export function join(key: string): () => void {
 		if (message?.type === 'hello') {
 			labels.set(from, message.label);
 			const fresh = !relayed.has(from);
-			relayed.add(from);
+			// Both ends hash the same household key and the same two devices; only key holders can.
+			relayed.set(from, await verificationEmoji(['relay', key, self, from]));
 			publish();
 			if (fresh) helloByRelay(from);
 		} else if (message?.type === 'data' && relayed.has(from)) {
