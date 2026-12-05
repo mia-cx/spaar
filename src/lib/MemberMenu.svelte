@@ -24,9 +24,11 @@
 
 	const current = $derived($members.find((member) => member.id === $me));
 
-	function ask(next: PinTask) {
+	/** Opens the PIN dialog once its form exists, so showModal focuses the form's autofocus field. */
+	async function ask(next: PinTask) {
 		menu?.hidePopover();
 		task = next;
+		await tick();
 		dialog?.showModal();
 	}
 
