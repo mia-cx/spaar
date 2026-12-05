@@ -33,8 +33,8 @@ export interface Entry {
 	category: string;
 	/** How income is taxed; unset means net. See TAX_KINDS. */
 	tax?: TaxKind;
-	/** Taken off a gross wage or benefit before tax, per payment: pension contribution, ANW-hiaat. Lowers taxable income and the net. */
-	deduction?: number;
+	/** Taken off a gross wage or benefit before tax, per payment, like a pension contribution or ANW-hiaat. Lowers taxable income and the net. */
+	deductions?: Deduction[];
 	/** The amount is a typical figure the app filled in, until the owner changes or confirms it. */
 	estimate?: boolean;
 	/** Related entries were added for this one, so they are not added again. */
@@ -59,6 +59,17 @@ export const TAX_KINDS = {
 	untaxed: 'Not taxed'
 } as const;
 export type TaxKind = keyof typeof TAX_KINDS;
+
+/** One amount taken off gross income before tax, per payment. */
+export interface Deduction {
+	id: string;
+	label: string;
+	/** Positive: how much is taken off. */
+	amount: number;
+}
+
+export const deductionTotal = (entry: Pick<Entry, 'deductions'>) =>
+	(entry.deductions ?? []).reduce((sum, deduction) => sum + deduction.amount, 0);
 
 export type EntryFields = Partial<Omit<Entry, 'id'>>;
 export type Frequency = Pick<Entry, 'every' | 'unit'>;
@@ -92,9 +103,13 @@ export const newEntry = (fields: EntryFields & Pick<Entry, 'owner'>): Entry => (
 /** Every entry of every household member, persisted to localStorage. */
 export const entries = persistentAtom<Entry[]>('budget:entries', [], {
 	encode: JSON.stringify,
-	// Entries saved before households existed have no owner or visibility yet.
+	// Older entries miss fields added since: owner and visibility, and `deductions`, which replaced a single `deduction`.
 	decode: (raw) =>
-		(JSON.parse(raw) as Partial<Entry>[]).map((entry): Entry => ({ ...newEntry({ owner: '' }), ...entry }))
+		(JSON.parse(raw) as (Partial<Entry> & { deduction?: number })[]).map(({ deduction, ...entry }): Entry => ({
+			...newEntry({ owner: '' }),
+			...(deduction ? { deductions: [{ id: crypto.randomUUID(), label: 'Before tax', amount: deduction }] } : {}),
+			...entry
+		}))
 });
 
 export const addEntries = (added: Entry[]) => entries.set([...entries.get(), ...added]);
@@ -186,3 +201,21 @@ export function parseFrequency(text: string): Frequency | undefined {
 
 export const describeFrequency = ({ every, unit }: Frequency) =>
 	every === 1 ? `every ${unit}` : `every ${every} ${unit}s`;
+
+/** Adds an empty deduction before tax to an entry and returns its id. */
+export function addDeduction(entryId: string): string {
+	const id = crypto.randomUUID();
+	const entry = entries.get().find((candidate) => candidate.id === entryId);
+	updateEntry(entryId, { deductions: [...(entry?.deductions ?? []), { id, label: '', amount: 0 }] });
+	return id;
+}
+
+export function updateDeduction(entryId: string, id: string, fields: Partial<Omit<Deduction, 'id'>>) {
+	const entry = entries.get().find((candidate) => candidate.id === entryId);
+	updateEntry(entryId, { deductions: entry?.deductions?.map((deduction) => (deduction.id === id ? { ...deduction, ...fields } : deduction)) });
+}
+
+export function removeDeduction(entryId: string, id: string) {
+	const entry = entries.get().find((candidate) => candidate.id === entryId);
+	updateEntry(entryId, { deductions: entry?.deductions?.filter((deduction) => deduction.id !== id) });
+}

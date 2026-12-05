@@ -53,9 +53,17 @@ const ENTRY_FIELDS = {
 		description:
 			'What other members see: "shared" everything (default); private as a total in its "category", a "personal" total, or a "household" total.'
 	},
-	deduction: {
-		type: 'number',
-		description: 'Wage, benefit or Wajong with tax withheld: amount per payment taken off before tax, like a pension contribution.'
+	deductions: {
+		type: 'array',
+		description: 'Wage, benefit or Wajong with tax withheld: amounts per payment taken off before tax, as on the payslip.',
+		items: {
+			type: 'object',
+			properties: {
+				label: { type: 'string', description: 'Payslip line, e.g. "Pension" or "ANW-hiaat".' },
+				amount: { type: 'number', description: 'Positive amount taken off per payment.' }
+			},
+			required: ['label', 'amount']
+		}
 	},
 	tax: {
 		type: 'string',
@@ -74,21 +82,24 @@ interface FieldInput {
 	category?: string;
 	visibility?: string;
 	tax?: string;
-	deduction?: number;
+	deductions?: { label: string; amount: number }[];
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const round = (amount: number) => Math.round(amount * 100) / 100;
 
 /** Turns agent input into entry fields, or a message saying what to fix. */
-function readFields({ frequency, amount, date, visibility, tax, ...text }: FieldInput): EntryFields | string {
+function readFields({ frequency, amount, date, visibility, tax, deductions, ...text }: FieldInput): EntryFields | string {
 	const fields: EntryFields = { ...text };
 	if (amount !== undefined) {
 		if (!Number.isFinite(amount) || amount === 0) return `amount ${amount} must be a non-zero number.`;
 		fields.amount = round(amount);
 		fields.estimate = false;
 	}
-	if (fields.deduction !== undefined && !(fields.deduction >= 0)) return 'deduction must be zero or more.';
+	if (deductions !== undefined) {
+		if (deductions.some((deduction) => !(deduction.amount >= 0))) return 'each deduction amount must be zero or more.';
+		fields.deductions = deductions.map(({ label, amount }) => ({ id: crypto.randomUUID(), label, amount: round(amount) }));
+	}
 	if (tax !== undefined) {
 		if (!TAX_KIND_KEYS.includes(tax as TaxKind)) return `tax must be one of ${TAX_KIND_KEYS.join(', ')}.`;
 		if (amount !== undefined && amount < 0) return 'tax applies to income only; use a positive amount.';

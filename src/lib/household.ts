@@ -2,7 +2,7 @@ import { persistentAtom } from '@nanostores/persistent';
 import { computed } from 'nanostores';
 import { categoryOf, DERIVED, type Entry, entries, newEntry, spread, totalsByCategory } from './budget';
 import { benefitEntries } from './nl/benefits';
-import { withNet } from './nl/income';
+import { breakdowns, withNet } from './nl/income';
 import { checkPin, createPinLock, type PinLock } from './pin';
 
 export interface Member {
@@ -139,6 +139,9 @@ export const budgetEntries = computed([entries, members, householdSettings], (li
 
 /** Net amounts by entry id, for showing a gross entry's net beside it. */
 export const netById = computed(budgetEntries, (list) => new Map(list.map((entry) => [entry.id, entry])));
+
+/** How each payment of gross income splits into deductions, tax and net, by entry id. */
+export const breakdownById = computed(entries, (list) => breakdowns(list, taxYear()));
 
 /** What the current member sees; nothing while they are locked. */
 export const visibleEntries = computed([budgetEntries, me, locked], (list, viewer, isLocked) =>

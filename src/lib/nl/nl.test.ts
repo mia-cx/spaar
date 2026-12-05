@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Entry, newEntry } from '../budget';
 import { huurtoeslag, zorgtoeslag } from './benefits';
-import { incomeByMember, withNet } from './income';
+import { breakdowns, incomeByMember, withNet } from './income';
 import { incomeTax } from './tax';
 
 // Expected values come from docs/research/nl-tax-and-toeslagen.md.
@@ -61,8 +61,21 @@ describe('deductions before tax', () => {
 	// Proves: a pension contribution lowers taxable income and is not paid out: €37,000 gross minus €1,000
 	// pension is taxed like example 1's €36,000 (tax 4,657.75), so €31,342.25 reaches the bank (±€1).
 	it('nets a wage after its pension contribution', () => {
-		const wage = newEntry({ owner: 'me', tax: 'wage', amount: 37_000, deduction: 1_000, every: 1, unit: 'year', date: '2026-01-25' });
+		const wage = newEntry({ owner: 'me', tax: 'wage', amount: 37_000, deductions: [{ id: 'pension', label: 'Pension', amount: 1_000 }], every: 1, unit: 'year', date: '2026-01-25' });
 		const [paid] = withNet([wage], 2026);
 		expect(paid.amount).toBeCloseTo(31_342.25, -0.3);
+	});
+});
+
+describe('once-a-year pay', () => {
+	// Proves: holiday allowance doesn't lower the monthly salary's net: €3,000/month alone is research
+	// example 1's €36,000 (net €31,342.25, so €2,611.85/month); the allowance takes the extra tax it adds.
+	it('keeps monthly net pay as payroll withholds it', () => {
+		const salary = newEntry({ owner: 'me', tax: 'wage', amount: 3_000, date: '2026-01-25' });
+		const holiday = newEntry({ owner: 'me', tax: 'wage', amount: 2_880, every: 1, unit: 'year', date: '2026-05-25' });
+		const split = breakdowns([salary, holiday], 2026);
+		expect(split.get(salary.id)!.net).toBeCloseTo(2_611.85, -0.3);
+		const yearlyTax = 12 * split.get(salary.id)!.tax + split.get(holiday.id)!.tax;
+		expect(yearlyTax).toBeCloseTo(incomeTax(38_880, 38_880, 2026), 2);
 	});
 });

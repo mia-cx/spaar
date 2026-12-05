@@ -14,6 +14,7 @@
 - Members edit their own and all shared entries; only the owner changes visibility. New entries are only created on the Entries page.
 - Member PINs follow Maal: a casual UI lock with a salted PBKDF2 verifier, not encryption. Switching to a member with a PIN asks for it; agents cannot add entries for another PIN-protected member.
 - Tax is worked out per member on their whole yearly box 1 income, as the final assessment would. Withheld income (wage, benefit, Wajong) shows as its net share of the tax on it alone, like payroll withholds; self-filed income stays gross and adds a monthly "Tax to set aside" for the extra tax it causes on assessment plus the Zvw contribution; net-entered income is grossed up only to estimate the toetsingsinkomen for toeslagen.
+- Regular withheld pay carries the tax on regular pay alone and once-a-year pay (holiday allowance, 13th month) the extra tax it adds, matching payroll's normal table and special rate (40.20% on Mia's 2026 payslip). Deductions before tax are named lines per payment, shown in an expandable breakdown.
 - The eenmanszaak tax set-aside cannot be a flat percentage (about 4% of profit at €20k, 13% at €40k, 34% at €100k in 2026), so business profit will run through the same yearly model; see docs/research/nl-other-income.md.
 - Calculated entries (tax set-asides, benefits, private totals) are derived on every read, never stored, and cannot be edited.
 - Related entries are added once per source entry, marked as estimates until the owner changes or keeps the amount.

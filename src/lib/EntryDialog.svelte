@@ -52,10 +52,6 @@
 				{#if entry.amount > 0}
 					<span class="text-muted">Tax</span>
 					{@render fields.taxation(entry, field)}
-					{#if entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong'}
-						<span class="text-muted">Before tax</span>
-						{@render fields.beforeTax(entry, field)}
-					{/if}
 				{/if}
 				<span class="text-muted">Others see</span>
 				{@render fields.visibility(entry, field, !isMine)}

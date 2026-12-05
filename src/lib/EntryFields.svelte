@@ -7,7 +7,7 @@
 	import { wheelDigits } from './wheelDigits';
 	import { type Entry, TAX_KINDS, type TaxKind, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
 
-	export { amount, beforeTax, category, date, frequency, party, purpose, taxation, visibility };
+	export { amount, category, date, frequency, party, purpose, taxation, visibility };
 
 	const nameOf = (entry: Entry) => entry.party || entry.purpose || 'this entry';
 
@@ -79,7 +79,7 @@
 			inputmode="decimal"
 			placeholder="0.00"
 			class="{hugging(field)} text-right font-mono {tone} {entry.estimate ? 'italic' : ''}"
-			value={entry.amount ? Math.abs(entry.amount) : ''}
+			value={entry.amount ? Math.abs(entry.amount).toFixed(2) : ''}
 			onkeydown={(e) => {
 				if (e.key !== '-' && e.key !== '+') return;
 				e.preventDefault();
@@ -88,27 +88,6 @@
 			onchange={(e) => updateEntry(entry.id, { amount: sign * Math.abs(e.currentTarget.valueAsNumber || 0), estimate: false })}
 		/>
 	</span>
-{/snippet}
-
-<!-- What a gross wage or benefit loses before tax, like a pension contribution; nothing to fill in otherwise. -->
-{#snippet beforeTax(entry: Entry, field: string)}
-	{#if entry.amount > 0 && (entry.tax === 'wage' || entry.tax === 'benefit' || entry.tax === 'wajong')}
-		<span class="flex items-center justify-end gap-0.5 text-spend">
-			<span class="font-mono" aria-hidden="true">−</span>
-			<input
-				aria-label="Deducted before tax from {nameOf(entry)}, like a pension contribution"
-				type="number"
-				{@attach wheelDigits}
-				min="0"
-				step="0.01"
-				inputmode="decimal"
-				placeholder="0.00"
-				class="{hugging(field)} text-right font-mono"
-				value={entry.deduction || ''}
-				onchange={(e) => updateEntry(entry.id, { deduction: Math.abs(e.currentTarget.valueAsNumber || 0) })}
-			/>
-		</span>
-	{/if}
 {/snippet}
 
 <!-- How income is taxed; expenses have nothing to choose. -->
