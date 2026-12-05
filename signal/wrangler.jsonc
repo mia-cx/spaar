@@ -1,0 +1,14 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	// Introduces a household's devices to each other: relays WebRTC offers, answers and ICE
+	// candidates between the devices in one room, and nothing else. Run it with `pnpm dev:signal`.
+	"name": "spaar-signal-local",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-01",
+	"durable_objects": {
+		"bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+	"workers_dev": true,
+	"preview_urls": false
+}
