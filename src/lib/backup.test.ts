@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type Backup, decrypt, encrypt, readBackup, restore } from './backup';
-import { currentEntries, entries, newEntry } from './budget';
+import { type Backup, backupOf, decrypt, encrypt, readBackup, restore } from './backup';
+import { currentEntries, entries, environment, newEntry, projection, removeEntries, updateEntry } from './budget';
 
 const backup = (owner: string, ids: string[]): Backup => ({
 	format: 'household-budget-backup',
@@ -41,5 +41,26 @@ describe('backups', () => {
 		expect(after.find((entry) => entry.id === 'rent')).toMatchObject({ owner: 'mia', purpose: 'rent' });
 		expect(after.find((entry) => entry.id === 'gym')).toMatchObject({ owner: 'sam', purpose: 'sam gym' });
 		expect(after.filter((entry) => entry.owner === 'mia').map((entry) => entry.purpose).sort()).toEqual(['gym', 'rent']);
+	});
+
+	// Proves: a member's export carries their projection and shares, and importing it brings both back.
+	it('round-trips the projection and shares', () => {
+		const rent = { ...newEntry({ owner: 'sam', purpose: 'Rent', amount: -1000 }), id: 'rent' };
+		const phone = { ...newEntry({ owner: 'sam', purpose: 'Phone', amount: -9 }), id: 'phone' };
+		environment.set('current');
+		currentEntries.set([rent, phone]);
+		projection.set({ changed: {}, removed: [] });
+		environment.set('projected');
+		updateEntry('rent', { shares: { mia: { value: 37.5, unit: 'percent' } } });
+		removeEntries(new Set(['phone']));
+
+		const file = backupOf('sam', 'Sam', 'EUR');
+		currentEntries.set([]);
+		projection.set({ changed: {}, removed: [] });
+		restore(file, 'sam');
+
+		expect(entries.get().map((entry) => [entry.purpose, entry.shares])).toEqual([['Rent', { mia: { value: 37.5, unit: 'percent' } }]]);
+		environment.set('current');
+		expect(entries.get().map((entry) => entry.purpose)).toEqual(['Rent', 'Phone']);
 	});
 });

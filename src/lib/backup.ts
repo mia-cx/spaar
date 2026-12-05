@@ -3,7 +3,7 @@
  * a key derived from their PIN (PBKDF2-SHA-256, AES-256-GCM). The PIN never
  * leaves the browser, and the file holds only the salt, IV and ciphertext.
  */
-import { currentEntries, type Entry, newEntry } from './budget';
+import { currentEntries, type Entry, newEntry, type Projection, projectionFor, setProjectionFor } from './budget';
 
 export const BACKUP_FORMAT = 'household-budget-backup';
 const VERSION = 1;
@@ -17,6 +17,8 @@ export interface Backup {
 	member: { name: string };
 	currency: string;
 	entries: Entry[];
+	/** The member's projected changes: entries they change or add, and ids of theirs they remove. Older backups have none. */
+	projection?: Projection;
 }
 
 export interface EncryptedBackup {
@@ -39,14 +41,15 @@ async function keyFrom(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: n
 	);
 }
 
-/** `owner`'s own entries as a backup. */
+/** `owner`'s own entries as a backup, today's and their projected changes, shares included. */
 export const backupOf = (owner: string, name: string, currency: string): Backup => ({
 	format: BACKUP_FORMAT,
 	version: VERSION,
 	exportedAt: new Date().toISOString(),
 	member: { name },
 	currency,
-	entries: currentEntries.get().filter((entry) => entry.owner === owner)
+	entries: currentEntries.get().filter((entry) => entry.owner === owner),
+	projection: projectionFor(owner)
 });
 
 export async function encrypt(backup: Backup, pin: string): Promise<EncryptedBackup> {
@@ -103,6 +106,20 @@ export function restore(backup: Backup, owner: string): number {
 	});
 	const replaced = new Set(incoming.map((entry) => entry.id));
 	currentEntries.set([...current.filter((entry) => !replaced.has(entry.id)), ...incoming]);
+	if (backup.projection) {
+		// Ids kept above stay; an id that clashed with another member's entry got a new one, which the projection follows.
+		const renamed = new Map(backup.entries.map((entry, index) => [entry.id, incoming[index].id]));
+		const own = new Set(currentEntries.get().filter((entry) => entry.owner === owner).map((entry) => entry.id));
+		setProjectionFor(owner, {
+			changed: Object.fromEntries(
+				Object.values(backup.projection.changed).map((entry) => {
+					const id = renamed.get(entry.id) ?? (byId.get(entry.id) && byId.get(entry.id)!.owner !== owner ? crypto.randomUUID() : entry.id);
+					return [id, { ...newEntry({ owner }), ...entry, owner, id }];
+				})
+			),
+			removed: backup.projection.removed.map((id) => renamed.get(id) ?? id).filter((id) => own.has(id))
+		});
+	}
 	return incoming.length;
 }
 

@@ -210,6 +210,15 @@ function splitProjection(current: readonly Entry[], { changed, removed }: Projec
 	return { theirs: pick(true), others: pick(false) };
 }
 
+/** The projection's changes to `owner`'s entries, for their backup. */
+export const projectionFor = (owner: string) => splitProjection(currentEntries.get(), projection.get(), owner).theirs;
+
+/** Replaces `owner`'s projected changes with `part`, as restored from a backup; others' stay. */
+export function setProjectionFor(owner: string, part: Projection) {
+	const { others } = splitProjection(currentEntries.get(), projection.get(), owner);
+	projection.set({ changed: { ...others.changed, ...part.changed }, removed: [...others.removed, ...part.removed] });
+}
+
 /** How many of the projection's changes concern `owner`'s entries. */
 export const projectedChanges = ({ changed, removed }: Projection, current: readonly Entry[], owner: string) => {
 	const { theirs } = splitProjection(current, { changed, removed }, owner);
