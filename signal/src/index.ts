@@ -6,7 +6,9 @@
  * encrypted end to end with a key derived from the household key, so it only ever forwards
  * ciphertext it can't read.
  *
- * A device connects with `GET /rooms/<room>?peer=<session id>` as a WebSocket. It then receives
+ * It runs in the app's own Worker, which hands it every request under /signal (see wrangler.jsonc).
+ *
+ * A device connects with `GET /signal/rooms/<room>?peer=<session id>` as a WebSocket. It then receives
  * `{type: 'peers', peers}` with everyone already present, `{type: 'join', peer}` and
  * `{type: 'leave', peer}` as others come and go, and every message another peer addressed to it
  * as `{...message, from}`. It sends `{to, ...message}` to address one peer.
@@ -23,8 +25,8 @@ const MAX_MESSAGE = 4 * 1024 * 1024;
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
-		const [, kind, room] = url.pathname.split('/');
-		if (kind !== 'rooms' || !ROOM.test(room ?? '') || !PEER.test(url.searchParams.get('peer') ?? ''))
+		const [, prefix, kind, room] = url.pathname.split('/');
+		if (prefix !== 'signal' || kind !== 'rooms' || !ROOM.test(room ?? '') || !PEER.test(url.searchParams.get('peer') ?? ''))
 			return new Response('Not found', { status: 404 });
 		if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
 		return env.ROOMS.getByName(room!).fetch(request);

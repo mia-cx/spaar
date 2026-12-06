@@ -1,7 +1,7 @@
 {
 	"$schema": "../node_modules/wrangler/config-schema.json",
-	// Introduces a household's devices to each other: relays WebRTC offers, answers and ICE
-	// candidates between the devices in one room, and nothing else. Run it with `pnpm dev:signal`.
+	// The signaling Worker on its own, for development: `pnpm dev:signal`, which Vite's /signal
+	// proxy reaches. Deployed, it runs inside the app's Worker (../wrangler.jsonc).
 	"name": "spaar-signal-local",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-01",
