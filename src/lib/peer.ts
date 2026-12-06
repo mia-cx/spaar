@@ -38,8 +38,8 @@ const RECONNECT_MS = 3_000;
 /** How long a direct connection gets to open before the devices fall back to the relay. */
 const DIRECT_GRACE_MS = 8_000;
 
-/** This device for this session. A device id that lasts comes with sync. */
-const self = crypto.randomUUID();
+/** This device for this session; peers know it by this id. */
+export const self = crypto.randomUUID();
 
 type Listener = (from: string, body: unknown) => void;
 const listeners = new Set<Listener>();
@@ -59,6 +59,11 @@ interface Link {
 	trusted: boolean;
 	/** From both ends' certificate fingerprints, once trusted. */
 	emoji?: Emoji[];
+	/**
+	 * Messages are handled one at a time, in order: checking a proof takes a moment, and a message
+	 * the peer sent right after its proof must not overtake it and be dropped as untrusted.
+	 */
+	queue: Promise<void>;
 }
 /** Direct connections, by peer id. */
 const links = new Map<string, Link>();
@@ -195,7 +200,7 @@ export function join(key: string): () => void {
 	function connect(id: string, offer: boolean): Link {
 		drop(id);
 		const connection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-		const link: Link = { connection, nonce: newNonce(), trusted: false };
+		const link: Link = { connection, nonce: newNonce(), trusted: false, queue: Promise.resolve() };
 		links.set(id, link);
 		connection.onicecandidate = ({ candidate }) => candidate && signal(id, { type: 'ice', candidate });
 		connection.onconnectionstatechange = () => {
@@ -206,7 +211,9 @@ export function join(key: string): () => void {
 		const use = (channel: RTCDataChannel) => {
 			link.channel = channel;
 			channel.onopen = () => channel.send(JSON.stringify({ type: 'hello', nonce: link.nonce, label: deviceLabel() }));
-			channel.onmessage = ({ data }) => void onDirect(id, link, JSON.parse(data) as Wire);
+			channel.onmessage = ({ data }) => {
+				link.queue = link.queue.then(() => onDirect(id, link, JSON.parse(data) as Wire)).catch((error) => console.warn('Sync: a message failed', error));
+			};
 			channel.onclose = () => drop(id, link);
 		};
 		if (offer) {

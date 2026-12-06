@@ -78,10 +78,16 @@ const isDeleted = (record: Record<string, Slot> | undefined) => record?.[DELETED
 
 /**
  * Records this device's own edits: compares `list` with the replica and stamps every group that
- * changed, every new record, and a tombstone for every record that left the list. Returns the
- * same replica when nothing changed.
+ * changed, every new record, and a tombstone for every record that left the list, except records
+ * `withheld` says this device keeps without showing them. Returns the same replica when nothing changed.
  */
-export function record<T extends { id: string }>(replica: Replica, list: readonly T[], groups: Groups, now = Date.now()): Replica {
+export function record<T extends { id: string }>(
+	replica: Replica,
+	list: readonly T[],
+	groups: Groups,
+	now = Date.now(),
+	withheld: (record: Record<string, Slot>) => boolean = () => false
+): Replica {
 	let clock = replica.clock;
 	const write = (value: Record<string, unknown>): Slot => ({ stamp: (clock = tick(clock, replica.device, now)), value });
 	const records = { ...replica.records };
@@ -101,7 +107,7 @@ export function record<T extends { id: string }>(replica: Replica, list: readonl
 		records[item.id] = after;
 	}
 	for (const [id, record] of Object.entries(records)) {
-		if (!kept.has(id) && !isDeleted(record)) records[id] = { ...record, [DELETED]: write({ deleted: true }) };
+		if (!kept.has(id) && !isDeleted(record) && !withheld(record)) records[id] = { ...record, [DELETED]: write({ deleted: true }) };
 	}
 
 	return clock === replica.clock ? replica : { ...replica, clock, records };

@@ -7,6 +7,11 @@ import {
 	displayCurrency,
 	type Entry,
 	entries,
+	type Environment,
+	environment,
+	isRent,
+	lineTotal,
+	monthsBetween,
 	moneySettings,
 	newEntry,
 	SHARE,
@@ -17,7 +22,8 @@ import {
 import { benefitEntries } from './nl/benefits';
 import { type Breakdown, breakdowns, withNet } from './nl/income';
 import { BASE, convert, loadedRates } from './rates';
-import { checkPin, createPinLock, type PinLock } from './pin';
+import { newHouseholdKey } from './pairing';
+import { checkPin, createPinLock, openMemberKey, type PinLock } from './pin';
 
 export interface Member {
 	id: string;
@@ -52,6 +58,85 @@ export const locked = persistentAtom<boolean>('budget:locked', false, json);
 
 const memberById = (id: string) => members.get().find((member) => member.id === id);
 
+/**
+ * The member keys this device holds, by member id; never synced. A device holds a member's key
+ * once their PIN was entered on it (or set on it), and only devices holding it receive that
+ * member's private entries in full.
+ */
+export const memberKeys = persistentAtom<Record<string, string>>('budget:member-keys', {}, json);
+
+/**
+ * Whether this device may hold `member`'s private entries in full. Without a PIN anyone can open a
+ * member on any device, and a PIN set before member keys existed has none yet, so those entries
+ * go to every device; otherwise only to devices holding the member's key.
+ */
+export const holds = (member: Member, keys = memberKeys.get()) => !member.pin?.key || Boolean(keys[member.id]);
+
+/** Members whose private entries are kept from devices without their key: those with a sealed key. */
+export const keyed = (member: Member) => Boolean(member.pin?.key);
+
+function keepKey(id: string, key: string | undefined) {
+	const { [id]: _, ...others } = memberKeys.get();
+	memberKeys.set(key ? { ...others, [id]: key } : others);
+}
+
+/**
+ * Private totals of members whose private entries this device doesn't hold, as their own devices
+ * fold them (see `privateTotals`), for today's budget and the projected one. Synced; the budget
+ * counts them in place of the entries.
+ */
+export type PrivateTotal = Entry & { budget: Environment };
+export const receivedTotals = persistentAtom<PrivateTotal[]>('budget:private-totals', [], json);
+
+/** The entries the budget counts: the shown budget's entries plus private totals of members this device doesn't hold. */
+const householdEntries = computed([entries, receivedTotals, environment, members, memberKeys], (list, totals, shown, people, keys) => {
+	const notHeld = new Set(people.filter((member) => !holds(member, keys)).map((member) => member.id));
+	return [...list, ...totals.filter((total) => total.budget === shown && notHeld.has(total.owner))];
+});
+
+const TOTAL = `${DERIVED}total:`;
+const DAYS_PER_YEAR = 365.25;
+const MONTHS_PER_YEAR = 12;
+
+/**
+ * Folds `owners`' private entries into stand-ins that carry what tax and toeslagen need without
+ * the details: one per member, label (own category, Personal or Household), direction, tax kind,
+ * currency and rent, spread evenly over every day. Gross income keeps its deductions and payslip
+ * withholding as yearly sums; rent keeps its parts (service costs) apart, so its bare rent still shows.
+ */
+export function privateTotals(list: readonly Entry[], owners: ReadonlySet<string>): Entry[] {
+	const folded = new Map<string, Entry & { yearly: number; deducted: number; parted: number; withheldYearly?: number }>();
+	for (const entry of list) {
+		if (entry.visibility === 'shared' || !owners.has(entry.owner) || !entry.amount) continue;
+		const rent = isRent(entry);
+		const label = entry.visibility === 'category' ? categoryOf(entry) : entry.visibility === 'personal' ? 'Personal' : 'Household';
+		const id = `${TOTAL}${entry.owner}:${label}:${entry.amount > 0 ? 'in' : 'out'}:${entry.tax ?? 'net'}:${entry.currency ?? ''}:${rent ? 'rent' : ''}`;
+		const perYear = MONTHS_PER_YEAR / monthsBetween(entry);
+		const total = folded.get(id) ?? {
+			...newEntry({ owner: entry.owner, visibility: entry.visibility, category: label, purpose: rent ? 'Rent' : '', unit: 'day', date: '2000-01-01' }),
+			id,
+			tax: entry.tax,
+			currency: entry.currency,
+			yearly: 0,
+			deducted: 0,
+			parted: 0,
+			withheldYearly: 0
+		};
+		total.yearly += entry.amount * perYear;
+		total.deducted += lineTotal(entry.deductions) * perYear;
+		total.parted += lineTotal(entry.parts) * perYear;
+		total.withheldYearly = total.withheldYearly === undefined || entry.withheld === undefined ? undefined : total.withheldYearly + entry.withheld * perYear;
+		folded.set(id, total);
+	}
+	return [...folded.values()].map(({ yearly, deducted, parted, withheldYearly, ...total }) => ({
+		...total,
+		amount: yearly / DAYS_PER_YEAR,
+		...(deducted ? { deductions: [{ id: 'total', label: 'Before tax', amount: deducted / DAYS_PER_YEAR }] } : {}),
+		...(parted ? { parts: [{ id: 'total', label: 'Parts', amount: parted / DAYS_PER_YEAR }] } : {}),
+		...(withheldYearly ? { withheld: withheldYearly / DAYS_PER_YEAR } : {})
+	}));
+}
+
 export function addMember(name: string): Member {
 	const member = { id: crypto.randomUUID(), name };
 	members.set([...members.get(), member]);
@@ -75,6 +160,18 @@ export async function switchMember(id: string, pin = ''): Promise<boolean> {
 	const member = memberById(id);
 	if (!member) return false;
 	if (member.pin && !(id === me.get() && !locked.get()) && !(await checkPin(member.pin, pin))) return false;
+	// The PIN opens the member's key too: from now on this device receives their private entries. A
+	// PIN from before member keys gets one now.
+	if (member.pin && pin && !memberKeys.get()[id]) {
+		if (member.pin.key) keepKey(id, await openMemberKey(member.pin, pin));
+		else {
+			// The key before the lock that needs it, so this device never counts as lacking it.
+			const key = newHouseholdKey();
+			const lock = await createPinLock(pin, key);
+			keepKey(id, key);
+			updateMember(id, { pin: lock });
+		}
+	}
 	me.set(id);
 	locked.set(false);
 	return true;
@@ -88,7 +185,17 @@ export async function setPin(pin: string | undefined, currentPin = ''): Promise<
 	const member = memberById(me.get());
 	if (!member) return false;
 	if (member.pin && !(await checkPin(member.pin, currentPin))) return false;
-	updateMember(member.id, { pin: pin === undefined ? undefined : await createPinLock(pin) });
+	if (pin === undefined) {
+		updateMember(member.id, { pin: undefined });
+		keepKey(member.id, undefined);
+		return true;
+	}
+	// The member keeps one key for good: devices that already hold it keep receiving their entries.
+	const key = memberKeys.get()[member.id] ?? (member.pin && (await openMemberKey(member.pin, currentPin))) ?? newHouseholdKey();
+	const lock = await createPinLock(pin, key);
+	// The key before the lock that needs it, so this device never counts as lacking it.
+	keepKey(member.id, key);
+	updateMember(member.id, { pin: lock });
 	return true;
 }
 
@@ -161,7 +268,7 @@ export function visibleTo(list: readonly Entry[], viewer: string): Entry[] {
 export const taxYear = () => new Date().getFullYear();
 
 /** How many euros one unit of each entry's currency is worth under the viewer's rate choice; missing while its rate is unknown. */
-const euroFactors = computed([entries, defaultCurrency, moneySettings, loadedRates], (list, source, money, rates) => {
+const euroFactors = computed([householdEntries, defaultCurrency, moneySettings, loadedRates], (list, source, money, rates) => {
 	const factors = new Map<string, number>();
 	for (const entry of list) {
 		const factor = convert(1, entry.currency ?? source, BASE, money.rates, rates);
@@ -171,7 +278,7 @@ const euroFactors = computed([entries, defaultCurrency, moneySettings, loadedRat
 });
 
 /** Currencies some entry uses whose exchange rate has not loaded; their entries are left out of the budget. */
-export const missingCurrencies = computed([entries, defaultCurrency, euroFactors], (list, source, factors) => [
+export const missingCurrencies = computed([householdEntries, defaultCurrency, euroFactors], (list, source, factors) => [
 	...new Set(list.filter((entry) => !factors.has(entry.id)).map((entry) => entry.currency ?? source))
 ]);
 
@@ -204,7 +311,7 @@ export function shareEntries(entry: Entry, names: ReadonlyMap<string, string>): 
 }
 
 /** Entries in euros, the currency Dutch tax and benefit rules work in, with the money shared expenses move. */
-const euroEntries = computed([entries, euroFactors, memberNames], (list, factors, names) =>
+const euroEntries = computed([householdEntries, euroFactors, memberNames], (list, factors, names) =>
 	list.flatMap((entry) => {
 		const factor = factors.get(entry.id);
 		if (factor === undefined) return [];
