@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import favicon from '#lib/assets/favicon.svg';
 	import { entries, moneySettings } from '#lib/budget.js';
-	import { accounts, categories, defaultCurrency, ensureHousehold, locked, me } from '#lib/household.js';
+	import { defaultCurrency, ensureHousehold, locked, me } from '#lib/household.js';
 	import { ensureRates } from '#lib/rates.js';
 	import DevicesMenu from '#lib/DevicesMenu.svelte';
 	import EnvironmentSwitch from '#lib/EnvironmentSwitch.svelte';
@@ -70,15 +70,3 @@
 		{@render children()}
 	{/if}
 </div>
-
-<datalist id="categories">
-	{#each $categories as category (category)}
-		<option value={category}></option>
-	{/each}
-</datalist>
-
-<datalist id="accounts">
-	{#each $accounts as account (account)}
-		<option value={account}></option>
-	{/each}
-</datalist>
