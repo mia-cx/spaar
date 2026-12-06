@@ -31,8 +31,8 @@ export const peers = atom<Peer[]>([]);
 /** Whether this device reaches the signaling server, which it needs to find other devices. */
 export const signaling = atom<'off' | 'connecting' | 'on'>('off');
 
-const SIGNAL_URL: string =
-	import.meta.env.VITE_SIGNAL_URL ?? (import.meta.env.DEV ? 'ws://localhost:8787' : 'wss://signal.spaar.maal.is');
+/** Signaling lives on the app's own domain, so every deployment (and the dev server's proxy) brings its own. */
+const signalUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/signal`;
 const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const RECONNECT_MS = 3_000;
 /** How long a direct connection gets to open before the devices fall back to the relay. */
@@ -253,7 +253,7 @@ export function join(key: string): () => void {
 		signaling.set('connecting');
 		const room = await roomOf(key);
 		if (left) return;
-		socket = new WebSocket(`${SIGNAL_URL}/rooms/${room}?peer=${self}`);
+		socket = new WebSocket(`${signalUrl()}/rooms/${room}?peer=${self}`);
 		socket.onopen = () => signaling.set('on');
 		socket.onmessage = ({ data }) => {
 			queue = queue.then(() => onSignal(JSON.parse(data) as Signal)).catch((error) => console.warn('Sync: a signal failed', error));

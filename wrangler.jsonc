@@ -1,23 +1,33 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
-	// The app is client-only: Cloudflare serves the static build, and every path the build
-	// lacks falls back to index.html so the client router takes over.
+	// The app is client-only: Cloudflare serves the static build, and every path the build lacks
+	// falls back to index.html so the client router takes over. Only /signal reaches the script:
+	// the signaling that introduces a household's devices, on the app's own domain in every
+	// environment. Durable Object bindings don't carry over into environments, so each repeats them.
 	"name": "spaar-local",
+	"main": "signal/src/index.ts",
 	"compatibility_date": "2026-11-01",
 	"assets": {
 		"directory": "build",
-		"not_found_handling": "single-page-application"
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/signal/*"]
 	},
+	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
 	"workers_dev": true,
 	"preview_urls": false,
 	"env": {
 		"staging": {
 			"name": "spaar-staging",
-			"routes": [{ "pattern": "staging.spaar.maal.is", "custom_domain": true }]
+			"routes": [{ "pattern": "staging.spaar.maal.is", "custom_domain": true }],
+			"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+			"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 		},
 		"production": {
 			"name": "spaar",
-			"routes": [{ "pattern": "spaar.maal.is", "custom_domain": true }]
+			"routes": [{ "pattern": "spaar.maal.is", "custom_domain": true }],
+			"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+			"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 		}
 	}
 }
