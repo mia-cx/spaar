@@ -12,14 +12,14 @@
 	import { householdKey } from '#lib/pairing.js';
 	import { join } from '#lib/peer.js';
 	import PinForm from '#lib/PinForm.svelte';
-	import { recordEdits } from '#lib/replica.js';
+	import { startSync } from '#lib/replica.js';
 	import { exposeBudgetTools } from '#lib/webmcp.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
 	ensureHousehold();
-	$effect(recordEdits);
+	$effect(startSync);
 	// Connected to the household's other devices whenever this one is paired.
 	$effect(() => ($householdKey ? join($householdKey) : undefined));
 	$effect(exposeBudgetTools);

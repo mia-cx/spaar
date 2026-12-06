@@ -98,6 +98,12 @@ function openAs(id: string) {
 	locked.set(Boolean(memberById(id)?.pin));
 }
 
+/** Takes the household's members from another device, staying with the same member if they are among them. */
+export function adoptMembers(list: Member[]) {
+	members.set(list);
+	if (list.length && !memberById(me.get())) openAs(list[0]!.id);
+}
+
 /** Removes a member who owns no entries, today or in the projection. */
 export function removeMember(id: string) {
 	if ([...currentEntries.get(), ...entries.get()].some((entry) => entry.owner === id)) return;

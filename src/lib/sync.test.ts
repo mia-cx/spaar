@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { currentEntries, ENTRY_GROUPS, newEntry } from './budget';
-import { receive, recordEdits, replica } from './replica';
+import { householdSettings, me, members } from './household';
+import { joining, receive, startSync } from './replica';
 import { changes, emptyReplica, live, merge, record } from './sync';
 
 const GROUPS = { purpose: 'what', amount: 'money', date: 'schedule' };
@@ -86,23 +87,42 @@ describe('sync engine', () => {
 });
 
 describe('sync on this device', () => {
-	// Proves: entries saved before sync existed come through untouched, edits from elsewhere show up
-	// in the budget, and the next local edit is recorded on top of them.
+	// Proves: entries saved before sync existed come through untouched, edits from another device
+	// show up in the budget, and a later edit here wins over them.
 	it('keeps existing entries and shows merged edits', () => {
 		const phone = newEntry({ owner: 'mia', purpose: 'Phone', amount: -30 });
 		const gym = newEntry({ owner: 'mia', purpose: 'Gym', amount: -40, estimate: true });
+		joining.set(false);
 		currentEntries.set([phone, gym]);
-		replica.set(emptyReplica('laptop'));
-		const stop = recordEdits();
-		expect(live(replica.get())).toEqual([phone, gym]);
+		const stop = startSync();
+		expect(currentEntries.get()).toEqual([phone, gym]);
 
-		const other = record(merge(emptyReplica('phone'), changes(replica.get())), [{ ...phone, amount: -35 }, gym], ENTRY_GROUPS, Date.now() + 60_000);
-		receive(changes(other));
+		const other = record(emptyReplica('phone'), [{ ...phone, amount: -35 }, gym], ENTRY_GROUPS);
+		receive('entries', changes(other));
 		expect(currentEntries.get()).toEqual([{ ...phone, amount: -35 }, gym]);
 
 		currentEntries.set([{ ...phone, amount: -35 }]);
-		receive(changes(other));
+		receive('entries', changes(other));
 		expect(currentEntries.get()).toEqual([{ ...phone, amount: -35 }]);
+		stop();
+	});
+
+	// Proves: a device that just paired takes the household's members and settings, even ones never
+	// edited since sync began, instead of overwriting them with its own defaults.
+	it('lets a newly paired device take the household as it is', () => {
+		joining.set(true);
+		members.set([{ id: 'placeholder', name: 'Me' }]);
+		me.set('placeholder');
+		householdSettings.set({ benefits: false });
+		const stop = startSync();
+
+		receive('household', changes(record(emptyReplica('host'), [{ id: 'household', benefits: true, currency: 'EUR' }], {}, 0)));
+		receive('members', changes(record(emptyReplica('host'), [{ id: 'mia', name: 'Mia' }], {}, 0)));
+
+		expect(householdSettings.get()).toEqual({ benefits: true, currency: 'EUR' });
+		expect(members.get()).toEqual([{ id: 'mia', name: 'Mia' }]);
+		expect(me.get()).toBe('mia');
+		expect(joining.get()).toBe(false);
 		stop();
 	});
 });

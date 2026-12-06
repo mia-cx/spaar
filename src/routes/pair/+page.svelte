@@ -7,10 +7,14 @@
 	import { goto } from '$app/navigation';
 	import { householdKey, isHouseholdKey } from '#lib/pairing.js';
 	import { peers } from '#lib/peer.js';
+	import { joinAsNew } from '#lib/replica.js';
 
 	const key = location.hash.slice(1);
 	const valid = isHouseholdKey(key);
-	if (valid) householdKey.set(key);
+	if (valid && key !== householdKey.get()) {
+		joinAsNew();
+		householdKey.set(key);
+	}
 	// Off the address bar, so the key isn't left in history or shown over someone's shoulder.
 	$effect(() => {
 		void goto(location.pathname, { replace: true, shallow: true });
