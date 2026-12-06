@@ -1,11 +1,12 @@
 <!--
 	One input per entry field, shared by the entries table and the overview's edit dialog.
-	Every change saves immediately. Category inputs suggest from a <datalist id="categories">.
+	Every change saves immediately. Category and account fields suggest the ones already in use.
 -->
 <script module lang="ts">
 	import { SvelteMap } from 'svelte/reactivity';
 	import { wheelDigits } from './wheelDigits';
-	import { defaultCurrency } from './household';
+	import Combobox from './Combobox.svelte';
+	import { accounts, categories, defaultCurrency } from './household';
 	import { currencies } from './rates';
 	import { type Entry, TAX_KINDS, type TaxKind, UNITS, updateEntry, VISIBILITIES, type Visibility } from './budget';
 
@@ -17,6 +18,11 @@
 	const money = $state({ fallback: defaultCurrency.get(), codes: Object.keys(currencies.get()) });
 	defaultCurrency.subscribe((code) => (money.fallback = code));
 	currencies.subscribe((list) => (money.codes = Object.keys(list)));
+
+	/** Categories and accounts in use, mirrored into reactive state for the snippets. */
+	const suggestions = $state<{ categories: readonly string[]; accounts: readonly string[] }>({ categories: categories.get(), accounts: accounts.get() });
+	categories.subscribe((list) => (suggestions.categories = list));
+	accounts.subscribe((list) => (suggestions.accounts = list));
 
 	/** Every currency with exchange rates, plus `current` even before the list has loaded. */
 	const currencyCodes = (current: string) => [...new Set([current, ...money.codes])].sort();
@@ -164,23 +170,23 @@
 {/snippet}
 
 {#snippet account(entry: Entry, field: string)}
-	<input
-		aria-label="Account for {nameOf(entry)}"
-		list="accounts"
+	<Combobox
+		label="Account for {nameOf(entry)}"
 		placeholder="Account"
 		class={field}
 		value={entry.account ?? ''}
-		oninput={(e) => updateEntry(entry.id, { account: e.currentTarget.value || undefined })}
+		options={suggestions.accounts}
+		onvalue={(account) => updateEntry(entry.id, { account: account || undefined })}
 	/>
 {/snippet}
 
 {#snippet category(entry: Entry, field: string)}
-	<input
-		aria-label="Category for {nameOf(entry)}"
-		list="categories"
+	<Combobox
+		label="Category for {nameOf(entry)}"
 		class={field}
 		value={entry.category}
-		oninput={(e) => updateEntry(entry.id, { category: e.currentTarget.value })}
+		options={suggestions.categories}
+		onvalue={(category) => updateEntry(entry.id, { category })}
 	/>
 {/snippet}
 
