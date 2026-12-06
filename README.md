@@ -41,6 +41,7 @@ WebMCP runs in Chrome 149+ behind `chrome://flags/#enable-webmcp-testing` (or th
 ```sh
 pnpm install
 pnpm dev
+pnpm dev:signal   # device pairing and sync; pnpm dev reaches it at /signal
 pnpm check
 pnpm test    # Dutch tax and toeslagen against official examples
 pnpm build   # static site in build/
